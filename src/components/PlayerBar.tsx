@@ -74,7 +74,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
 
   return (
     <footer className="fixed bottom-0 inset-x-0 z-30 pointer-events-none sm:px-4 sm:pb-3">
-      <div className="pointer-events-auto max-w-6xl mx-auto sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/80 backdrop-blur-2xl shadow-[0_18px_60px_rgba(0,0,0,0.72)] overflow-hidden">
+      <div className="pointer-events-auto max-w-6xl mx-auto sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden">
         {/* Interactive glowing progress track across top edge */}
         <div className="relative h-1 w-full bg-white/[0.08] group">
           <div

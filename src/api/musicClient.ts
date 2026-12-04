@@ -188,24 +188,17 @@ export async function searchSongs(
 
   const all: Song[] = [];
   const warnings: string[] = [];
-  let firstCorsErr: Error | null = null;
 
   for (let i = 0; i < settled.length; i++) {
     const r = settled[i];
     if (r.error) {
       if (r.error.name === 'AbortError') throw r.error;
-      if (r.error.name === 'CorsBlockedError' && !firstCorsErr) {
-        firstCorsErr = r.error;
-      }
       warnings.push(`${targetProviders[i]}: ${r.error.message}`);
     } else {
       all.push(...r.songs);
     }
   }
 
-  if (all.length === 0 && firstCorsErr) {
-    throw firstCorsErr;
-  }
   if (all.length === 0 && warnings.length > 0) {
     throw new Error(`全部音源搜索失败: ${warnings.join('; ')}`);
   }
@@ -254,13 +247,11 @@ export async function searchArtists(
   const seen = new Set<string>();
   const all: Artist[] = [];
   const warnings: string[] = [];
-  let firstCorsErr: Error | null = null;
 
   for (let i = 0; i < settled.length; i++) {
     const r = settled[i];
     if (r.error) {
       if (r.error.name === 'AbortError') throw r.error;
-      if (r.error.name === 'CorsBlockedError' && !firstCorsErr) firstCorsErr = r.error;
       warnings.push(`${targetProviders[i]}: ${r.error.message}`);
       continue;
     }
@@ -273,7 +264,6 @@ export async function searchArtists(
     }
   }
 
-  if (all.length === 0 && firstCorsErr) throw firstCorsErr;
   if (all.length === 0 && warnings.length > 0) {
     throw new Error(`歌手搜索失败: ${warnings.join('; ')}`);
   }

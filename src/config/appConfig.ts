@@ -1,4 +1,6 @@
-import type { AppConfig, ProviderId, QualityLevel, TransportMode } from '../types/music';
+import type { AppConfig, ProviderId, QualityLevel } from '../types/music';
+
+export const WORKER_PROXY_URL = 'https://music-api.yato.top';
 
 export const ALL_PROVIDERS: { id: ProviderId; label: string; desc: string }[] = [
   { id: 'kuwo', label: '酷我', desc: '酷我音乐上游音源' },
@@ -12,25 +14,16 @@ export const ARTIST_PROVIDERS: ProviderId[] = ['kuwo', 'netease'];
 export const QUALITY_OPTIONS: { value: QualityLevel; label: string; short: string; desc: string }[] = [
   { value: 1, label: '标准音质 (128 kbps)', short: '128K', desc: '加载最快，体积小' },
   { value: 2, label: '高品质 (320 kbps)', short: '320K', desc: '默认推荐，高清 MP3' },
-  { value: 3, label: '无损音质 (FLAC · 需服务端授权)', short: 'FLAC', desc: '匿名请求会被服务端降级为 128K' },
+  { value: 3, label: '无损音质 (FLAC · 需服务端授权)', short: 'FLAC', desc: '无损优先，不可用时自动降级' },
 ];
 
 const STORAGE_KEY = 'music.config.v1';
 
 export function getDefaultConfig(): AppConfig {
-  const isDev = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
-  let urlProxy = '';
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    urlProxy = (params.get('proxy') || '').trim();
-  }
-
-  let transportMode: TransportMode = 'direct';
-  if (urlProxy) {
-    transportMode = 'proxy';
-  } else if (isDev) {
-    transportMode = 'dev-proxy';
-  }
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   return {
     baseUrl: 'https://hk.zpod.net',
@@ -41,8 +34,7 @@ export function getDefaultConfig(): AppConfig {
     quality: 2,
     platform: 'android',
     version: '4.0.0',
-    transportMode,
-    corsProxyUrl: urlProxy,
+    reducedMotion: prefersReduced,
   };
 }
 
@@ -50,16 +42,12 @@ export function loadConfig(): AppConfig {
   const defaults = getDefaultConfig();
   if (typeof window === 'undefined') return defaults;
 
-  const params = new URLSearchParams(window.location.search);
-  const urlProxy = (params.get('proxy') || '').trim();
-
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppConfig>;
-    const merged: AppConfig = {
+    return {
       ...defaults,
-      ...parsed,
       providers:
         Array.isArray(parsed.providers) && parsed.providers.length > 0
           ? parsed.providers
@@ -76,20 +64,9 @@ export function loadConfig(): AppConfig {
         parsed.quality === 1 || parsed.quality === 2 || parsed.quality === 3
           ? parsed.quality
           : defaults.quality,
+      reducedMotion:
+        typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaults.reducedMotion,
     };
-
-    // Never leave dev-proxy active on a static production build (GitHub Pages).
-    const isDev = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
-    if (!isDev && merged.transportMode === 'dev-proxy') {
-      merged.transportMode = merged.corsProxyUrl ? 'proxy' : 'direct';
-    }
-
-    if (urlProxy) {
-      merged.corsProxyUrl = urlProxy;
-      merged.transportMode = 'proxy';
-    }
-
-    return merged;
   } catch {
     return defaults;
   }

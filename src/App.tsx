@@ -12,8 +12,8 @@ import {
   Sparkles,
   UserRound,
   X,
+  Zap,
 } from 'lucide-react';
-import { CorsBlockedError } from './api/transport';
 import {
   getArtistSongs,
   getPlaylistSongs,
@@ -47,21 +47,21 @@ const DISCOVERY_CARDS: {
     subtitle: '那些单曲循环的旋律',
     keyword: '晴天',
     mode: 'song',
-    gradient: 'from-orange-500/25 via-rose-500/15 to-transparent',
+    gradient: 'from-orange-500/20 via-rose-500/12 to-zinc-900/70',
   },
   {
     title: '热门歌手作品',
     subtitle: '按歌手浏览全部曲目',
     keyword: '周杰伦',
     mode: 'artist',
-    gradient: 'from-violet-500/25 via-fuchsia-500/15 to-transparent',
+    gradient: 'from-violet-500/20 via-fuchsia-500/12 to-zinc-900/70',
   },
   {
     title: '精选共享歌单',
     subtitle: '一键播放整张歌单',
     keyword: '华语经典',
     mode: 'playlist',
-    gradient: 'from-sky-500/25 via-cyan-500/15 to-transparent',
+    gradient: 'from-sky-500/20 via-cyan-500/12 to-zinc-900/70',
   },
 ];
 
@@ -79,7 +79,8 @@ function loadHistory(): string[] {
 }
 
 const MainShell: React.FC = () => {
-  const { config, currentSong, isPlaying, playQueue } = usePlayer();
+  const { config, updateConfig, isPlaying, playQueue } = usePlayer();
+  const lite = config.reducedMotion;
 
   const [searchType, setSearchType] = useState<SearchType>('song');
   const [selectedProviders, setSelectedProviders] = useState<ProviderId[]>(
@@ -92,7 +93,6 @@ const MainShell: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isCorsError, setIsCorsError] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const [page, setPage] = useState(1);
@@ -117,6 +117,10 @@ const MainShell: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+
+  const toggleLiteMode = () => {
+    updateConfig({ ...config, reducedMotion: !config.reducedMotion });
+  };
 
   const pushHistory = useCallback((kw: string) => {
     const trimmed = kw.trim();
@@ -165,7 +169,6 @@ const MainShell: React.FC = () => {
         setHydrationProgress(null);
       }
       setError(null);
-      setIsCorsError(false);
       setWarnings([]);
       setSubmittedKeyword(trimmed);
       pushHistory(trimmed);
@@ -186,7 +189,6 @@ const MainShell: React.FC = () => {
         setPage(targetPage);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setIsCorsError(err instanceof CorsBlockedError);
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
@@ -209,7 +211,6 @@ const MainShell: React.FC = () => {
       setArtistSongs([]);
     }
     setError(null);
-    setIsCorsError(false);
 
     try {
       const list = await getArtistSongs(config, artist, targetPage, ac.signal);
@@ -217,7 +218,6 @@ const MainShell: React.FC = () => {
       setArtistPage(targetPage);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setIsCorsError(err instanceof CorsBlockedError);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
@@ -236,7 +236,6 @@ const MainShell: React.FC = () => {
     setHydrationProgress(null);
     setLoading(true);
     setError(null);
-    setIsCorsError(false);
 
     try {
       const list = await getPlaylistSongs(
@@ -253,7 +252,6 @@ const MainShell: React.FC = () => {
       setHydrationProgress(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setIsCorsError(err instanceof CorsBlockedError);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
@@ -281,46 +279,29 @@ const MainShell: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchType]);
 
-  const proxyReady =
-    config.transportMode === 'dev-proxy' ||
-    (config.transportMode === 'proxy' && Boolean(config.corsProxyUrl));
-
   const visibleProviders =
     searchType === 'artist'
       ? ALL_PROVIDERS.filter((p) => ARTIST_PROVIDERS.includes(p.id))
       : ALL_PROVIDERS;
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-[#07070a] text-zinc-100 pb-32 overflow-x-hidden">
-      {/* Dynamic Ambient Aurora + Now-Playing Album Glow */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div className="absolute -top-40 -left-32 w-[38rem] h-[38rem] rounded-full bg-orange-600/[0.14] blur-[140px] animate-aurora-1" />
-        <div className="absolute top-1/3 -right-32 w-[34rem] h-[34rem] rounded-full bg-rose-600/[0.12] blur-[140px] animate-aurora-2" />
-        <div className="absolute -bottom-40 left-1/3 w-[36rem] h-[36rem] rounded-full bg-indigo-600/[0.12] blur-[150px] animate-aurora-3" />
-
-        {currentSong?.cover && (
-          <img
-            src={currentSong.cover}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover blur-[120px] opacity-[0.14] saturate-180 scale-125 transition-all duration-1000"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#07070a]/40 via-[#07070a]/70 to-[#07070a]" />
-      </div>
-
+    <div
+      className={`relative min-h-screen flex flex-col text-zinc-100 pb-32 overflow-x-hidden ${
+        lite ? 'bg-[#07070a] perf-lite' : 'aurora-bg'
+      }`}
+    >
       {/* Minimal Glass Navbar */}
-      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07070a]/65 backdrop-blur-2xl">
+      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07070a]/85 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={resetHome}
             className="flex items-center gap-3 group text-left"
           >
-            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 flex items-center justify-center shadow-[0_0_24px_rgba(249,115,22,0.35)] group-hover:scale-105 transition-transform">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 flex items-center justify-center shadow-md shadow-orange-500/25">
               <Disc3
                 size={20}
-                className={`text-white ${isPlaying ? 'animate-vinyl-spin' : ''}`}
+                className={`text-white ${!lite && isPlaying ? 'animate-vinyl-spin' : ''}`}
               />
             </div>
             <div>
@@ -329,63 +310,71 @@ const MainShell: React.FC = () => {
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            title="设置"
-            className="relative inline-flex items-center gap-2 px-3 py-2 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 transition-all hover:-translate-y-0.5"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                proxyReady ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-amber-400'
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleLiteMode}
+              title={lite ? '当前：轻量流畅模式（点击开启炫彩动效）' : '当前：炫彩动效模式（点击切换轻量流畅模式）'}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition-colors ${
+                lite
+                  ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                  : 'border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
               }`}
-            />
-            <Settings size={15} />
-            <span className="hidden sm:inline">设置</span>
-          </button>
+            >
+              {lite ? <Zap size={14} /> : <Sparkles size={14} className="text-orange-400" />}
+              <span>{lite ? '轻量模式' : '动效开'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title="设置"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 transition-colors"
+            >
+              <Settings size={15} />
+              <span className="hidden sm:inline">设置</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 flex-1 space-y-6">
-        {/* Glass Search Panel */}
-        <section className="rounded-3xl border border-white/[0.09] bg-white/[0.03] backdrop-blur-2xl p-4 sm:p-6 shadow-2xl shadow-black/30 space-y-4">
+        {/* Search Panel */}
+        <section className="rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-4 sm:p-6 shadow-xl shadow-black/25 space-y-4">
           <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1 group">
-              <div className="pointer-events-none absolute -inset-0.5 rounded-2xl bg-gradient-to-r from-orange-500/40 via-rose-500/40 to-amber-400/40 opacity-0 group-focus-within:opacity-100 blur-sm transition-opacity duration-300" />
-              <div className="relative flex items-center">
-                <Search
-                  size={18}
-                  className="absolute left-4 text-zinc-400 group-focus-within:text-orange-300 transition-colors pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder={
-                    searchType === 'song'
-                      ? '搜索歌名、歌手或专辑...'
-                      : searchType === 'artist'
-                      ? '搜索歌手，探索全部作品...'
-                      : '搜索歌单名称...'
-                  }
-                  className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-zinc-950/90 border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-orange-400/60 transition-colors"
-                />
-                {keyword && (
-                  <button
-                    type="button"
-                    onClick={() => setKeyword('')}
-                    className="absolute right-3 p-1 text-zinc-500 hover:text-zinc-200 transition-colors"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
+            <div className="relative flex-1 flex items-center">
+              <Search
+                size={18}
+                className="absolute left-4 text-zinc-400 pointer-events-none"
+              />
+              <input
+                type="text"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder={
+                  searchType === 'song'
+                    ? '搜索歌名、歌手或专辑...'
+                    : searchType === 'artist'
+                    ? '搜索歌手，探索全部作品...'
+                    : '搜索歌单名称...'
+                }
+                className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-zinc-950/90 border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-orange-400/70 transition-colors"
+              />
+              {keyword && (
+                <button
+                  type="button"
+                  onClick={() => setKeyword('')}
+                  className="absolute right-3 p-1 text-zinc-500 hover:text-zinc-200 transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
             <button
               type="submit"
               disabled={loading || !keyword.trim()}
-              className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-sm font-semibold text-white shadow-[0_8px_28px_rgba(249,115,22,0.3)] hover:brightness-110 active:scale-[0.98] disabled:opacity-40 transition-all shrink-0 flex items-center justify-center gap-2 cursor-pointer"
+              className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-sm font-semibold text-white shadow-md shadow-orange-500/25 hover:brightness-110 disabled:opacity-40 transition-all shrink-0 flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
               <span>搜索</span>
@@ -409,9 +398,9 @@ const MainShell: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setSearchType(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium transition-all duration-200 ${
+                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-gradient-to-r from-orange-500/30 to-rose-500/25 text-white border border-orange-400/40 shadow-sm'
+                        ? 'bg-gradient-to-r from-orange-500/30 to-rose-500/25 text-white border border-orange-400/40'
                         : 'text-zinc-400 hover:text-zinc-100 border border-transparent'
                     }`}
                   >
@@ -432,7 +421,7 @@ const MainShell: React.FC = () => {
                       key={p.id}
                       type="button"
                       onClick={() => toggleProvider(p.id)}
-                      className={`px-3 py-1 rounded-full text-xs border transition-all ${
+                      className={`px-3 py-1 rounded-full text-xs border transition-colors ${
                         active
                           ? 'bg-white/15 border-white/25 text-white font-medium'
                           : 'bg-black/30 border-white/[0.07] text-zinc-500 hover:text-zinc-200'
@@ -457,7 +446,7 @@ const MainShell: React.FC = () => {
                     setKeyword(item);
                     void runSearch(item, searchType, selectedProviders, 1, false);
                   }}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.11] text-xs text-zinc-300 hover:text-white transition-colors"
+                  className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-xs text-zinc-300 hover:text-white transition-colors"
                 >
                   {item}
                 </button>
@@ -468,23 +457,12 @@ const MainShell: React.FC = () => {
 
         {/* Error Banner */}
         {error && (
-          <div className="animate-fade-up rounded-2xl border border-rose-500/35 bg-rose-500/12 backdrop-blur-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 text-sm text-rose-100">
-              <AlertTriangle size={18} className="text-rose-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-medium">{isCorsError ? '需要配置网络代理' : '加载失败'}</p>
-                <p className="text-xs text-rose-200/80 mt-0.5">{error}</p>
-              </div>
+          <div className="rounded-2xl border border-rose-500/35 bg-rose-500/12 p-4 flex items-start gap-2.5 text-sm text-rose-100">
+            <AlertTriangle size={18} className="text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-medium">加载失败</p>
+              <p className="text-xs text-rose-200/80 mt-0.5">{error}</p>
             </div>
-            {isCorsError && (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="shrink-0 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-xs font-semibold text-white transition-colors"
-              >
-                前往设置
-              </button>
-            )}
           </div>
         )}
 
@@ -497,8 +475,8 @@ const MainShell: React.FC = () => {
 
         {/* Drill-down: Artist Tracks */}
         {activeArtist ? (
-          <section className="space-y-4 animate-fade-up">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-white/[0.03] backdrop-blur-xl p-5">
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-5">
               <div className="flex items-center gap-4 min-w-0">
                 <button
                   type="button"
@@ -536,7 +514,7 @@ const MainShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => playQueue(artistSongs, 0)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 text-xs font-semibold text-white shadow-lg shadow-orange-500/25 hover:brightness-110 transition-all"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 text-xs font-semibold text-white hover:brightness-110 transition-all"
                 >
                   <Play size={14} className="fill-current" />
                   播放全部
@@ -558,7 +536,7 @@ const MainShell: React.FC = () => {
                       type="button"
                       disabled={loadingMore}
                       onClick={() => void openArtist(activeArtist, artistPage + 1, true)}
-                      className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-all"
+                      className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors"
                     >
                       {loadingMore && <Loader2 size={14} className="animate-spin" />}
                       加载更多
@@ -570,8 +548,8 @@ const MainShell: React.FC = () => {
           </section>
         ) : activePlaylist ? (
           /* Drill-down: Playlist Tracks */
-          <section className="space-y-4 animate-fade-up">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-white/[0.03] backdrop-blur-xl p-5">
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-5">
               <div className="flex items-center gap-4 min-w-0 flex-1">
                 <button
                   type="button"
@@ -604,7 +582,7 @@ const MainShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => playQueue(playlistSongs, 0)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 text-xs font-semibold text-white shadow-lg shadow-orange-500/25 hover:brightness-110 transition-all"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 text-xs font-semibold text-white hover:brightness-110 transition-all"
                 >
                   <Play size={14} className="fill-current" />
                   播放全部
@@ -657,13 +635,13 @@ const MainShell: React.FC = () => {
                 <button
                   key={card.title}
                   type="button"
-                  style={{ animationDelay: `${i * 80}ms` }}
+                  style={{ animationDelay: `${i * 60}ms` }}
                   onClick={() => {
                     setSearchType(card.mode);
                     setKeyword(card.keyword);
                     void runSearch(card.keyword, card.mode, selectedProviders, 1, false);
                   }}
-                  className={`animate-fade-up group relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br ${card.gradient} bg-white/[0.025] p-6 text-left transition-all duration-300 hover:-translate-y-1 hover:border-white/20 hover:shadow-2xl hover:shadow-black/40 cursor-pointer`}
+                  className={`animate-fade-up group relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br ${card.gradient} p-6 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 cursor-pointer`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5">
@@ -672,7 +650,7 @@ const MainShell: React.FC = () => {
                       </h3>
                       <p className="text-xs text-zinc-400">{card.subtitle}</p>
                     </div>
-                    <span className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-gradient-to-tr group-hover:from-orange-500 group-hover:to-rose-500 flex items-center justify-center text-white transition-all duration-300 group-hover:scale-110 shadow-lg">
+                    <span className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-gradient-to-tr group-hover:from-orange-500 group-hover:to-rose-500 flex items-center justify-center text-white transition-colors">
                       <Play size={16} className="fill-current ml-0.5" />
                     </span>
                   </div>
@@ -693,7 +671,7 @@ const MainShell: React.FC = () => {
                     setKeyword(tag);
                     void runSearch(tag, searchType, selectedProviders, 1, false);
                   }}
-                  className="px-4 py-1.5 rounded-full border border-white/[0.09] bg-white/[0.03] hover:bg-orange-500/20 hover:border-orange-400/40 text-xs text-zinc-300 hover:text-white transition-all hover:-translate-y-0.5 cursor-pointer"
+                  className="px-4 py-1.5 rounded-full border border-white/[0.09] bg-zinc-900/60 hover:bg-orange-500/20 hover:border-orange-400/40 text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer"
                 >
                   {tag}
                 </button>
@@ -711,7 +689,7 @@ const MainShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => playQueue(songs, 0)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 hover:bg-gradient-to-r hover:from-orange-500 hover:to-rose-500 text-xs font-medium text-white transition-all"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 hover:bg-gradient-to-r hover:from-orange-500 hover:to-rose-500 text-xs font-medium text-white transition-colors"
                 >
                   <Play size={13} className="fill-current" />
                   播放全部
@@ -727,7 +705,7 @@ const MainShell: React.FC = () => {
                   onClick={() =>
                     void runSearch(submittedKeyword, 'song', selectedProviders, page + 1, true)
                   }
-                  className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-all"
+                  className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors"
                 >
                   {loadingMore && <Loader2 size={14} className="animate-spin" />}
                   加载更多
@@ -753,19 +731,18 @@ const MainShell: React.FC = () => {
                     <button
                       key={`${artist.source}-${artist.id}-${i}`}
                       type="button"
-                      style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
                       onClick={() => void openArtist(artist, 1, false)}
-                      className="animate-fade-up group rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-xl hover:bg-white/[0.07] hover:border-orange-400/40 p-5 flex flex-col items-center text-center gap-3.5 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/40 cursor-pointer"
+                      className="group rounded-3xl border border-white/[0.08] bg-zinc-900/65 hover:bg-zinc-900 hover:border-orange-400/40 p-5 flex flex-col items-center text-center gap-3.5 transition-colors cursor-pointer"
                     >
                       <div className="relative">
                         <CoverImage
                           src={artist.cover}
                           alt={artist.name}
-                          className="w-24 h-24 ring-2 ring-white/10 group-hover:ring-orange-400/50 group-hover:scale-105 transition-all duration-300 shadow-lg"
+                          className="w-24 h-24 ring-2 ring-white/10 group-hover:ring-orange-400/50 transition-all shadow-lg"
                           roundedClass="rounded-full"
                           iconSize={32}
                         />
-                        <span className="absolute right-0 bottom-0 w-8 h-8 rounded-full bg-gradient-to-tr from-orange-500 to-rose-500 text-white flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg">
+                        <span className="absolute right-0 bottom-0 w-8 h-8 rounded-full bg-gradient-to-tr from-orange-500 to-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
                           <Play size={13} className="fill-current ml-0.5" />
                         </span>
                       </div>
@@ -799,23 +776,22 @@ const MainShell: React.FC = () => {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {playlists.map((pl, i) => (
+                  {playlists.map((pl) => (
                     <button
                       key={pl.id}
                       type="button"
-                      style={{ animationDelay: `${Math.min(i * 35, 350)}ms` }}
                       onClick={() => void openPlaylist(pl)}
-                      className="animate-fade-up group text-left rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-xl hover:bg-white/[0.07] hover:border-orange-400/40 p-4 flex items-center gap-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/40 cursor-pointer"
+                      className="group text-left rounded-3xl border border-white/[0.08] bg-zinc-900/65 hover:bg-zinc-900 hover:border-orange-400/40 p-4 flex items-center gap-4 transition-colors cursor-pointer"
                     >
                       <div className="relative shrink-0">
                         <CoverImage
                           src={pl.cover}
                           alt={pl.name}
-                          className="w-20 h-20 group-hover:scale-105 transition-transform duration-300 shadow-lg"
+                          className="w-20 h-20 shadow-lg"
                           roundedClass="rounded-2xl"
                           iconSize={28}
                         />
-                        <span className="absolute right-1.5 bottom-1.5 w-7 h-7 rounded-full bg-gradient-to-tr from-orange-500 to-rose-500 text-white flex items-center justify-center opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 shadow-lg">
+                        <span className="absolute right-1.5 bottom-1.5 w-7 h-7 rounded-full bg-gradient-to-tr from-orange-500 to-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
                           <Play size={12} className="fill-current ml-0.5" />
                         </span>
                       </div>
@@ -843,7 +819,7 @@ const MainShell: React.FC = () => {
                     onClick={() =>
                       void runSearch(submittedKeyword, 'playlist', selectedProviders, page + 1, true)
                     }
-                    className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-all"
+                    className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors"
                   >
                     {loadingMore && <Loader2 size={14} className="animate-spin" />}
                     加载更多

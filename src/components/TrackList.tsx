@@ -29,7 +29,7 @@ export const TrackList: React.FC<TrackListProps> = ({
   const downloadMap = new Map(downloads.map((d) => [d.songKey, d]));
 
   return (
-    <div className="divide-y divide-white/[0.05] rounded-3xl border border-white/[0.08] bg-white/[0.025] backdrop-blur-xl overflow-hidden shadow-xl shadow-black/25">
+    <div className="divide-y divide-white/[0.05] rounded-3xl border border-white/[0.08] bg-zinc-900/65 overflow-hidden shadow-lg shadow-black/25">
       {songs.map((song, idx) => {
         const key = songIdentityKey(song);
         const isCurrent = key === currentKey;

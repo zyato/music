@@ -28,50 +28,29 @@
   }
 }
 
-/* --- Ambient Aurora Background --- */
-@keyframes aurora-float-1 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(4%, 6%, 0) scale(1.12);
-  }
+/* --- Zero-blur radial-gradient aurora (0ms GPU blur cost) --- */
+.aurora-bg {
+  background:
+    radial-gradient(65% 55% at 12% 8%, rgba(234, 88, 12, 0.16) 0%, transparent 65%),
+    radial-gradient(55% 50% at 88% 28%, rgba(225, 29, 72, 0.13) 0%, transparent 65%),
+    radial-gradient(60% 50% at 48% 92%, rgba(79, 70, 229, 0.13) 0%, transparent 70%),
+    #07070a;
 }
 
-@keyframes aurora-float-2 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-5%, -4%, 0) scale(1.15);
-  }
-}
-
-@keyframes aurora-float-3 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1.05);
-  }
-  50% {
-    transform: translate3d(3%, -6%, 0) scale(0.95);
-  }
-}
-
-.animate-aurora-1 {
-  animation: aurora-float-1 18s ease-in-out infinite;
-}
-
-.animate-aurora-2 {
-  animation: aurora-float-2 22s ease-in-out infinite;
-}
-
-.animate-aurora-3 {
-  animation: aurora-float-3 26s ease-in-out infinite;
+/* --- Lightweight / Performance Mode: disables heavy animations & backdrop-blur --- */
+.perf-lite *,
+.perf-lite *::before,
+.perf-lite *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* --- Equalizer / Soundwave Bars --- */
 @keyframes eq-bar {
   0%, 100% {
-    transform: scaleY(0.22);
+    transform: scaleY(0.24);
   }
   50% {
     transform: scaleY(1);
@@ -100,13 +79,14 @@
 
 .animate-vinyl-spin {
   animation: vinyl-spin 18s linear infinite;
+  will-change: transform;
 }
 
-/* --- Staggered Entrance --- */
+/* --- Lightweight Entrance --- */
 @keyframes fade-up-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
@@ -115,29 +95,28 @@
 }
 
 .animate-fade-up {
-  animation: fade-up-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fade-up-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* --- Modal / Drawer Transitions --- */
 @keyframes drawer-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 32px, 0) scale(0.985);
+    transform: translate3d(0, 24px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-drawer-up {
-  animation: drawer-up 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: drawer-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes slide-in-right {
   from {
     opacity: 0;
-    transform: translate3d(28px, 0, 0);
+    transform: translate3d(24px, 0, 0);
   }
   to {
     opacity: 1;
@@ -146,7 +125,7 @@
 }
 
 .animate-slide-right {
-  animation: slide-in-right 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: slide-in-right 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* --- Interlude Breathing Dots --- */
@@ -177,8 +156,8 @@
     to bottom,
     transparent 0%,
     rgba(0, 0, 0, 0.85) 14%,
-    #000 26%,
-    #000 74%,
+    #000 24%,
+    #000 76%,
     rgba(0, 0, 0, 0.85) 86%,
     transparent 100%
   );
@@ -186,8 +165,8 @@
     to bottom,
     transparent 0%,
     rgba(0, 0, 0, 0.85) 14%,
-    #000 26%,
-    #000 74%,
+    #000 24%,
+    #000 76%,
     rgba(0, 0, 0, 0.85) 86%,
     transparent 100%
   );
@@ -222,7 +201,6 @@
   scrollbar-width: none;
 }
 
-/* --- Custom Sleek Range Slider --- */
 input[type="range"].music-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -236,11 +214,6 @@ input[type="range"].music-slider::-webkit-slider-thumb {
   height: 12px;
   border-radius: 9999px;
   background: #ffffff;
-  box-shadow: 0 0 12px rgba(251, 146, 60, 0.8);
+  box-shadow: 0 0 10px rgba(251, 146, 60, 0.75);
   cursor: pointer;
-  transition: transform 0.15s ease;
-}
-
-input[type="range"].music-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.25);
 }

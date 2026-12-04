@@ -6,8 +6,6 @@ export type QualityLevel = 1 | 2 | 3;
 
 export type PlayMode = 'sequence' | 'loop' | 'single' | 'shuffle';
 
-export type TransportMode = 'dev-proxy' | 'proxy' | 'direct';
-
 export type LyricPrecision = '逐字歌词' | '行级歌词' | '纯文本歌词' | '无歌词';
 
 export interface Song {
@@ -77,8 +75,7 @@ export interface AppConfig {
   quality: QualityLevel;
   platform: string;
   version: string;
-  transportMode: TransportMode;
-  corsProxyUrl: string;
+  reducedMotion: boolean;
 }
 
 export interface DownloadProgress {
