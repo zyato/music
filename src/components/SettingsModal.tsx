@@ -111,7 +111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
           {/* Default quality */}
           <div className="space-y-2">
             <label className="block text-xs font-medium text-zinc-300">默认播放与下载音质</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {QUALITY_OPTIONS.map((q) => (
                 <button
                   key={q.value}

@@ -74,7 +74,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
 
   return (
     <footer className="fixed bottom-0 inset-x-0 z-30 pointer-events-none sm:px-4 sm:pb-3">
-      <div className="pointer-events-auto max-w-6xl mx-auto sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div className="pointer-events-auto max-w-6xl mx-auto sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden safe-bottom">
         {/* Interactive glowing progress track across top edge */}
         <div className="relative h-1 w-full bg-white/[0.08] group">
           <div
@@ -94,9 +94,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
           />
         </div>
 
-        <div className="px-3.5 sm:px-5 h-[72px] flex items-center justify-between gap-3">
-          {/* Left: Cover + Title + Live Mini Lyric */}
-          <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xs sm:max-w-sm">
+        <div className="px-3 sm:px-5 h-16 sm:h-[72px] flex items-center justify-between gap-2 sm:gap-3">
+          {/* Left: Cover + Title + Live Mini Lyric (takes max width on mobile) */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 sm:max-w-sm">
             <button
               type="button"
               disabled={!currentSong}
@@ -107,7 +107,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
               <CoverImage
                 src={currentSong?.cover}
                 alt={currentSong?.name || '未播放'}
-                className={`w-12 h-12 shadow-lg transition-transform duration-300 ${
+                className={`w-10 h-10 sm:w-12 sm:h-12 shadow-lg transition-transform duration-300 ${
                   currentSong ? 'group-hover:scale-105' : ''
                 }`}
                 roundedClass="rounded-xl"
@@ -148,8 +148,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
           </div>
 
           {/* Center: Transport Controls + Time */}
-          <div className="flex flex-col items-center gap-0.5">
-            <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex flex-col items-center gap-0.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2.5">
               <button
                 type="button"
                 onClick={cyclePlayMode}
@@ -172,7 +172,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
                 onClick={prev}
                 disabled={queue.length === 0}
                 title="上一曲"
-                className="p-2 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition-all active:scale-95"
+                className="hidden sm:flex p-2 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 transition-all active:scale-95"
               >
                 <SkipBack size={18} />
               </button>
@@ -181,14 +181,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
                 type="button"
                 onClick={togglePlay}
                 title={isPlaying ? '暂停 (Space)' : '播放 (Space)'}
-                className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-full bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 text-white shadow-[0_0_24px_rgba(249,115,22,0.4)] hover:scale-105 active:scale-95 transition-all"
+                className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-full bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 text-white shadow-[0_0_20px_rgba(249,115,22,0.35)] hover:scale-105 active:scale-95 transition-all"
               >
                 {isLoadingTrack ? (
-                  <Loader2 size={19} className="animate-spin" />
+                  <Loader2 size={18} className="animate-spin" />
                 ) : isPlaying ? (
-                  <Pause size={19} className="fill-current" />
+                  <Pause size={18} className="fill-current" />
                 ) : (
-                  <Play size={19} className="fill-current ml-0.5" />
+                  <Play size={18} className="fill-current ml-0.5" />
                 )}
               </button>
 
@@ -224,7 +224,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
           </div>
 
           {/* Right: Quality, Download, Volume, Queue */}
-          <div className="flex items-center justify-end gap-1 sm:gap-2 flex-1 max-w-xs sm:max-w-sm">
+          <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 sm:flex-1 sm:max-w-sm">
             <select
               value={config.quality}
               onChange={(e) => changeQuality(Number(e.target.value) as QualityLevel)}
@@ -243,7 +243,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
                 type="button"
                 onClick={() => startDownload(currentSong)}
                 title="下载歌曲（附带封面与歌词）"
-                className="p-2 rounded-xl text-zinc-400 hover:text-orange-300 hover:bg-white/10 transition-all"
+                className="hidden sm:flex p-2 rounded-xl text-zinc-400 hover:text-orange-300 hover:bg-white/10 transition-all"
               >
                 <Download size={17} />
               </button>

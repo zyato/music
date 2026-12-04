@@ -44,18 +44,18 @@ export const TrackList: React.FC<TrackListProps> = ({
             key={`${key}-${idx}`}
             onDoubleClick={() => playQueue(songs, idx)}
             style={{ animationDelay: `${Math.min(idx * 22, 320)}ms` }}
-            className={`animate-fade-up group flex items-center gap-3 px-3.5 sm:px-5 py-3 transition-all duration-200 ${
+            className={`animate-fade-up group flex items-center gap-2.5 sm:gap-3 px-3 sm:px-5 py-2.5 sm:py-3 transition-all duration-200 ${
               isCurrent
                 ? 'bg-gradient-to-r from-orange-500/15 via-rose-500/10 to-transparent'
-                : 'hover:bg-white/[0.05]'
+                : 'hover:bg-white/[0.05] active:bg-white/[0.07]'
             }`}
           >
-            {/* Index / Playing equalizer */}
+            {/* Index / Playing equalizer (desktop column; mobile shows overlay on cover) */}
             <button
               type="button"
               onClick={() => playQueue(songs, idx)}
               title="播放"
-              className="w-7 h-7 flex shrink-0 items-center justify-center rounded-lg text-xs text-zinc-500 group-hover:text-white transition-colors"
+              className="hidden sm:flex w-7 h-7 shrink-0 items-center justify-center rounded-lg text-xs text-zinc-500 group-hover:text-white transition-colors"
             >
               {isCurrent && isPlaying ? (
                 <span className="flex items-end gap-[2px] h-3.5">
@@ -83,6 +83,15 @@ export const TrackList: React.FC<TrackListProps> = ({
                 className="w-11 h-11 shadow-md group-hover:scale-105 transition-transform duration-300"
                 roundedClass="rounded-xl"
               />
+              {isCurrent && isPlaying && (
+                <span className="sm:hidden absolute inset-0 rounded-xl bg-black/50 flex items-center justify-center">
+                  <span className="flex items-end gap-[2px] h-3.5">
+                    <span className="w-[3px] h-full bg-orange-400 rounded-full eq-bar-1 origin-bottom" />
+                    <span className="w-[3px] h-full bg-rose-400 rounded-full eq-bar-2 origin-bottom" />
+                    <span className="w-[3px] h-full bg-amber-300 rounded-full eq-bar-3 origin-bottom" />
+                  </span>
+                </span>
+              )}
             </div>
 
             {/* Title + Artist */}

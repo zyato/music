@@ -16,11 +16,17 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({ open, onClose }) => {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-40 flex items-end sm:items-stretch sm:justify-end bg-black/60"
+      onClick={onClose}
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-slide-right w-full max-w-md h-full bg-zinc-950/92 backdrop-blur-2xl border-l border-white/10 flex flex-col pb-24 shadow-2xl"
+        className="animate-drawer-up sm:animate-slide-right w-full sm:max-w-md h-[76dvh] sm:h-full rounded-t-3xl sm:rounded-none bg-zinc-950 border-t sm:border-t-0 sm:border-l border-white/12 flex flex-col pb-4 sm:pb-24 safe-bottom shadow-2xl"
       >
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1">
+          <span className="w-10 h-1 rounded-full bg-white/20" />
+        </div>
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div>
             <h3 className="text-base font-semibold text-white">播放队列</h3>

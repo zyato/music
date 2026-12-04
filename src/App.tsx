@@ -291,45 +291,45 @@ const MainShell: React.FC = () => {
       }`}
     >
       {/* Minimal Glass Navbar */}
-      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07070a]/85 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07070a]/85 backdrop-blur-md safe-top">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={resetHome}
-            className="flex items-center gap-3 group text-left"
+            className="flex items-center gap-2.5 sm:gap-3 group text-left"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 flex items-center justify-center shadow-md shadow-orange-500/25">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 flex items-center justify-center shadow-md shadow-orange-500/25">
               <Disc3
-                size={20}
+                size={18}
                 className={`text-white ${!lite && isPlaying ? 'animate-vinyl-spin' : ''}`}
               />
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white leading-none">Music</h1>
-              <p className="text-[11px] text-zinc-400 mt-0.5">发现与聆听</p>
+              <p className="hidden sm:block text-[11px] text-zinc-400 mt-0.5">发现与聆听</p>
             </div>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={toggleLiteMode}
               title={lite ? '当前：轻量流畅模式（点击开启炫彩动效）' : '当前：炫彩动效模式（点击切换轻量流畅模式）'}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border text-xs font-medium transition-colors ${
                 lite
                   ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                   : 'border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
               }`}
             >
               {lite ? <Zap size={14} /> : <Sparkles size={14} className="text-orange-400" />}
-              <span>{lite ? '轻量模式' : '动效开'}</span>
+              <span>{lite ? '轻量' : '动效'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
               title="设置"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 transition-colors"
             >
               <Settings size={15} />
               <span className="hidden sm:inline">设置</span>
@@ -339,14 +339,14 @@ const MainShell: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 flex-1 space-y-6">
+      <main className="relative z-10 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-8 flex-1 space-y-5 sm:space-y-6">
         {/* Search Panel */}
-        <section className="rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-4 sm:p-6 shadow-xl shadow-black/25 space-y-4">
-          <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1 flex items-center">
+        <section className="rounded-2xl sm:rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-3.5 sm:p-6 shadow-xl shadow-black/25 space-y-3 sm:space-y-4">
+          <form onSubmit={handleSubmit} className="flex flex-row gap-2 sm:gap-2.5">
+            <div className="relative flex-1 flex items-center min-w-0">
               <Search
-                size={18}
-                className="absolute left-4 text-zinc-400 pointer-events-none"
+                size={17}
+                className="absolute left-3.5 sm:left-4 text-zinc-400 pointer-events-none"
               />
               <input
                 type="text"
@@ -359,13 +359,13 @@ const MainShell: React.FC = () => {
                     ? '搜索歌手，探索全部作品...'
                     : '搜索歌单名称...'
                 }
-                className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-zinc-950/90 border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-orange-400/70 transition-colors"
+                className="w-full pl-10 sm:pl-11 pr-9 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl bg-zinc-950/90 border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-orange-400/70 transition-colors"
               />
               {keyword && (
                 <button
                   type="button"
                   onClick={() => setKeyword('')}
-                  className="absolute right-3 p-1 text-zinc-500 hover:text-zinc-200 transition-colors"
+                  className="absolute right-2.5 p-1 text-zinc-500 hover:text-zinc-200 transition-colors"
                 >
                   <X size={16} />
                 </button>
@@ -374,16 +374,16 @@ const MainShell: React.FC = () => {
             <button
               type="submit"
               disabled={loading || !keyword.trim()}
-              className="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-sm font-semibold text-white shadow-md shadow-orange-500/25 hover:brightness-110 disabled:opacity-40 transition-all shrink-0 flex items-center justify-center gap-2 cursor-pointer"
+              className="px-4 sm:px-7 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-sm font-semibold text-white shadow-md shadow-orange-500/25 hover:brightness-110 disabled:opacity-40 transition-all shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-              <span>搜索</span>
+              <span className="hidden sm:inline">搜索</span>
             </button>
           </form>
 
           {/* Mode Tabs & Sources */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex p-1 rounded-2xl bg-black/40 border border-white/[0.08]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-3 sm:inline-flex p-1 rounded-xl sm:rounded-2xl bg-black/40 border border-white/[0.08]">
               {(
                 [
                   { id: 'song', label: '歌曲', icon: Music2 },
@@ -398,7 +398,7 @@ const MainShell: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setSearchType(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg sm:rounded-xl text-xs font-medium transition-colors ${
                       active
                         ? 'bg-gradient-to-r from-orange-500/30 to-rose-500/25 text-white border border-orange-400/40'
                         : 'text-zinc-400 hover:text-zinc-100 border border-transparent'
@@ -412,8 +412,8 @@ const MainShell: React.FC = () => {
             </div>
 
             {searchType !== 'playlist' && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-zinc-500 mr-1">音源</span>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+                <span className="text-xs text-zinc-500 mr-0.5 shrink-0">音源</span>
                 {visibleProviders.map((p) => {
                   const active = selectedProviders.includes(p.id);
                   return (
@@ -421,7 +421,7 @@ const MainShell: React.FC = () => {
                       key={p.id}
                       type="button"
                       onClick={() => toggleProvider(p.id)}
-                      className={`px-3 py-1 rounded-full text-xs border transition-colors ${
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs border transition-colors ${
                         active
                           ? 'bg-white/15 border-white/25 text-white font-medium'
                           : 'bg-black/30 border-white/[0.07] text-zinc-500 hover:text-zinc-200'
@@ -436,8 +436,8 @@ const MainShell: React.FC = () => {
           </div>
 
           {history.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="text-[11px] text-zinc-500 mr-1">最近</span>
+            <div className="flex items-center gap-1.5 pt-0.5 overflow-x-auto sm:flex-wrap no-scrollbar">
+              <span className="text-[11px] text-zinc-500 mr-0.5 shrink-0">最近</span>
               {history.map((item) => (
                 <button
                   key={item}
@@ -446,7 +446,7 @@ const MainShell: React.FC = () => {
                     setKeyword(item);
                     void runSearch(item, searchType, selectedProviders, 1, false);
                   }}
-                  className="px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-xs text-zinc-300 hover:text-white transition-colors"
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-xs text-zinc-300 hover:text-white transition-colors"
                 >
                   {item}
                 </button>

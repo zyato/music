@@ -13,8 +13,7 @@ export const ARTIST_PROVIDERS: ProviderId[] = ['kuwo', 'netease'];
 
 export const QUALITY_OPTIONS: { value: QualityLevel; label: string; short: string; desc: string }[] = [
   { value: 1, label: '标准音质 (128 kbps)', short: '128K', desc: '加载最快，体积小' },
-  { value: 2, label: '高品质 (320 kbps)', short: '320K', desc: '默认推荐，高清 MP3' },
-  { value: 3, label: '无损音质 (FLAC · 需服务端授权)', short: 'FLAC', desc: '无损优先，不可用时自动降级' },
+  { value: 2, label: '高品质 (320 kbps)', short: '320K', desc: '默认推荐，高清音质' },
 ];
 
 const STORAGE_KEY = 'music.config.v1';
@@ -61,7 +60,7 @@ export function loadConfig(): AppConfig {
           ? Math.min(50, Math.floor(parsed.searchLimit))
           : defaults.searchLimit,
       quality:
-        parsed.quality === 1 || parsed.quality === 2 || parsed.quality === 3
+        parsed.quality === 1 || parsed.quality === 2
           ? parsed.quality
           : defaults.quality,
       reducedMotion:

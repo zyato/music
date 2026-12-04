@@ -28,7 +28,7 @@ export const DownloadsToast: React.FC = () => {
   if (downloads.length === 0) return null;
 
   return (
-    <div className="fixed right-3 sm:right-5 bottom-24 z-30 w-80 max-w-[calc(100vw-1.5rem)] space-y-2.5">
+    <div className="fixed inset-x-3 sm:inset-x-auto sm:right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-24 z-30 sm:w-80 space-y-2">
       {downloads.slice(-3).map((d) => (
         <div
           key={d.songKey}
