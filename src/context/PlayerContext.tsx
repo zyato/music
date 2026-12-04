@@ -1,0 +1,551 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { downloadSongWithTags } from '../api/downloader';
+import { enrichSong } from '../api/enrich';
+import { classifyLyricsType, extractCreditsFromLyrics, fetchLyrics } from '../api/lyrics';
+import { getPlayUrl, songIdentityKey } from '../api/musicClient';
+import { loadConfig, saveConfig } from '../config/appConfig';
+import type {
+  AppConfig,
+  DownloadProgress,
+  LyricPrecision,
+  ParsedLyricLine,
+  PlayMode,
+  QualityLevel,
+  Song,
+} from '../types/music';
+import { parseLrc } from '../utils/lrcParser';
+
+const QUEUE_STORAGE_KEY = 'music.queue.v1';
+
+interface PlayerContextValue {
+  config: AppConfig;
+  updateConfig: (next: AppConfig) => void;
+  queue: Song[];
+  currentIndex: number;
+  currentSong: Song | null;
+  grantedQuality: number;
+  isPlaying: boolean;
+  isLoadingTrack: boolean;
+  trackError: string | null;
+  currentTime: number;
+  getPreciseTime: () => number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  playMode: PlayMode;
+  lyricsRaw: string;
+  lyricsLines: ParsedLyricLine[];
+  lyricsIsTimed: boolean;
+  lyricsIsWordTimed: boolean;
+  lyricsPrecision: LyricPrecision;
+  isLyricsLoading: boolean;
+  downloads: DownloadProgress[];
+  playSong: (song: Song, replaceQueue?: boolean) => void;
+  playQueue: (songs: Song[], startIndex?: number) => void;
+  addToQueue: (song: Song) => void;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
+  togglePlay: () => void;
+  seek: (seconds: number) => void;
+  next: () => void;
+  prev: () => void;
+  setVolume: (vol: number) => void;
+  toggleMute: () => void;
+  cyclePlayMode: () => void;
+  changeQuality: (q: QualityLevel) => void;
+  startDownload: (song: Song, quality?: QualityLevel) => void;
+  dismissDownload: (songKey: string) => void;
+}
+
+const PlayerContext = createContext<PlayerContextValue | null>(null);
+
+function loadSavedQueue(): Song[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+
+export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [config, setConfigState] = useState<AppConfig>(() => loadConfig());
+  const [queue, setQueue] = useState<Song[]>(() => loadSavedQueue());
+  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+  const [grantedQuality, setGrantedQuality] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isLoadingTrack, setIsLoadingTrack] = useState<boolean>(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+  const [volume, setVolumeState] = useState<number>(0.85);
+  const [muted, setMuted] = useState<boolean>(false);
+  const [playMode, setPlayMode] = useState<PlayMode>('loop');
+
+  const [lyricsRaw, setLyricsRaw] = useState<string>('');
+  const [isLyricsLoading, setIsLyricsLoading] = useState<boolean>(false);
+  const [downloadsMap, setDownloadsMap] = useState<Record<string, DownloadProgress>>({});
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadSeqRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const configRef = useRef<AppConfig>(config);
+  const queueRef = useRef<Song[]>(queue);
+  const currentIndexRef = useRef<number>(currentIndex);
+  const playModeRef = useRef<PlayMode>(playMode);
+
+  configRef.current = config;
+  queueRef.current = queue;
+  currentIndexRef.current = currentIndex;
+  playModeRef.current = playMode;
+
+  const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+
+  const parsedLyrics = useMemo(() => parseLrc(lyricsRaw), [lyricsRaw]);
+  const lyricsPrecision = useMemo(() => classifyLyricsType(lyricsRaw), [lyricsRaw]);
+
+  const updateConfig = useCallback((next: AppConfig) => {
+    setConfigState(next);
+    saveConfig(next);
+  }, []);
+
+  // Persist playback queue
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(0, 200)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [queue]);
+
+  // Initialize single persistent Audio instance
+  useEffect(() => {
+    const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
+    audio.preload = 'auto';
+    audio.volume = volume;
+    audioRef.current = audio;
+
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
+    const onDurationChange = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onError = () => {
+      setIsPlaying(false);
+      setIsLoadingTrack(false);
+      setTrackError('音频流加载失败，可能链接已过期或该音源暂不可用，请重试或切换音源。');
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('durationchange', onDurationChange);
+    audio.addEventListener('loadedmetadata', onDurationChange);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('error', onError);
+
+    return () => {
+      audio.pause();
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('durationchange', onDurationChange);
+      audio.removeEventListener('loadedmetadata', onDurationChange);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('error', onError);
+    };
+  }, []);
+
+  const loadAndPlayAtIndex = useCallback(
+    async (targetSong: Song, indexInQueue: number, overrideQuality?: QualityLevel) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      abortRef.current?.abort();
+      const ac = new AbortController();
+      abortRef.current = ac;
+      const seq = ++loadSeqRef.current;
+
+      setIsLoadingTrack(true);
+      setTrackError(null);
+      setCurrentTime(0);
+      setDuration(targetSong.duration || 0);
+      setGrantedQuality(0);
+      setLyricsRaw(targetSong.lyrics || '');
+      setIsLyricsLoading(true);
+
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+
+      const cfg = configRef.current;
+      const requestedQuality = overrideQuality ?? cfg.quality;
+
+      // Kick off metadata + lyrics enrichment in parallel with GetPlayUrl so playback starts immediately.
+      const enrichPromise = (async () => {
+        try {
+          const enriched = targetSong.enriched
+            ? { ...targetSong }
+            : await enrichSong(cfg, targetSong, ac.signal);
+          const lrc = enriched.lyrics || (await fetchLyrics(cfg, enriched, ac.signal).catch(() => ''));
+          if (seq !== loadSeqRef.current) return;
+
+          if (lrc) {
+            enriched.lyrics = lrc;
+            const credits = extractCreditsFromLyrics(lrc);
+            if (!enriched.lyricist && credits.lyricist) enriched.lyricist = credits.lyricist;
+            if (!enriched.composer && credits.composer) enriched.composer = credits.composer;
+            setLyricsRaw(lrc);
+          }
+
+          setQueue((prev) => {
+            if (indexInQueue < 0 || indexInQueue >= prev.length) return prev;
+            if (songIdentityKey(prev[indexInQueue]) !== songIdentityKey(targetSong)) return prev;
+            const copy = [...prev];
+            copy[indexInQueue] = enriched;
+            return copy;
+          });
+        } catch {
+          // Non-fatal; playback still proceeds
+        } finally {
+          if (seq === loadSeqRef.current) {
+            setIsLyricsLoading(false);
+          }
+        }
+      })();
+
+      try {
+        const playRes = await getPlayUrl(cfg, targetSong, requestedQuality, ac.signal);
+        if (seq !== loadSeqRef.current) return;
+
+        setGrantedQuality(playRes.quality);
+        audio.src = playRes.url;
+        audio.load();
+        await audio.play();
+        if (seq === loadSeqRef.current) {
+          setIsLoadingTrack(false);
+        }
+      } catch (err) {
+        if (seq !== loadSeqRef.current) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setIsLoadingTrack(false);
+        setIsPlaying(false);
+        setTrackError(err instanceof Error ? err.message : String(err));
+      }
+
+      void enrichPromise;
+    },
+    []
+  );
+
+  const next = useCallback(() => {
+    const list = queueRef.current;
+    if (list.length === 0) return;
+    const mode = playModeRef.current;
+    const cur = currentIndexRef.current;
+
+    let nextIdx = cur + 1;
+    if (mode === 'single') {
+      nextIdx = Math.max(0, cur);
+    } else if (mode === 'shuffle') {
+      if (list.length === 1) nextIdx = 0;
+      else {
+        do {
+          nextIdx = Math.floor(Math.random() * list.length);
+        } while (nextIdx === cur);
+      }
+    } else if (nextIdx >= list.length) {
+      if (mode === 'loop') nextIdx = 0;
+      else return;
+    }
+
+    setCurrentIndex(nextIdx);
+    void loadAndPlayAtIndex(list[nextIdx], nextIdx);
+  }, [loadAndPlayAtIndex]);
+
+  const prev = useCallback(() => {
+    const list = queueRef.current;
+    if (list.length === 0) return;
+    const cur = currentIndexRef.current;
+    const prevIdx = cur <= 0 ? list.length - 1 : cur - 1;
+    setCurrentIndex(prevIdx);
+    void loadAndPlayAtIndex(list[prevIdx], prevIdx);
+  }, [loadAndPlayAtIndex]);
+
+  // Bind audio `ended` event to `next`
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const onEnded = () => {
+      if (playModeRef.current === 'single') {
+        audio.currentTime = 0;
+        void audio.play();
+      } else {
+        next();
+      }
+    };
+    audio.addEventListener('ended', onEnded);
+    return () => audio.removeEventListener('ended', onEnded);
+  }, [next]);
+
+  // Sync MediaSession metadata for OS controls
+  useEffect(() => {
+    if (!currentSong || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSong.name || '未知曲目',
+        artist: currentSong.artist || '未知歌手',
+        album: currentSong.album || '',
+        artwork: currentSong.cover ? [{ src: currentSong.cover, sizes: '500x500', type: 'image/jpeg' }] : [],
+      });
+      navigator.mediaSession.setActionHandler('play', () => void audioRef.current?.play());
+      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', prev);
+      navigator.mediaSession.setActionHandler('nexttrack', next);
+    } catch {
+      // Ignore MediaSession unsupported handlers
+    }
+  }, [currentSong, next, prev]);
+
+  const playSong = useCallback(
+    (song: Song, replaceQueue = false) => {
+      if (replaceQueue) {
+        setQueue([song]);
+        setCurrentIndex(0);
+        void loadAndPlayAtIndex(song, 0);
+        return;
+      }
+
+      const key = songIdentityKey(song);
+      const existingIdx = queueRef.current.findIndex((s) => songIdentityKey(s) === key);
+      if (existingIdx >= 0) {
+        setCurrentIndex(existingIdx);
+        void loadAndPlayAtIndex(queueRef.current[existingIdx], existingIdx);
+      } else {
+        const nextQueue = [...queueRef.current, song];
+        const nextIdx = nextQueue.length - 1;
+        setQueue(nextQueue);
+        setCurrentIndex(nextIdx);
+        void loadAndPlayAtIndex(song, nextIdx);
+      }
+    },
+    [loadAndPlayAtIndex]
+  );
+
+  const playQueue = useCallback(
+    (songs: Song[], startIndex = 0) => {
+      if (songs.length === 0) return;
+      const safeIndex = Math.max(0, Math.min(startIndex, songs.length - 1));
+      setQueue(songs);
+      setCurrentIndex(safeIndex);
+      void loadAndPlayAtIndex(songs[safeIndex], safeIndex);
+    },
+    [loadAndPlayAtIndex]
+  );
+
+  const addToQueue = useCallback((song: Song) => {
+    const key = songIdentityKey(song);
+    setQueue((prev) => {
+      if (prev.some((s) => songIdentityKey(s) === key)) return prev;
+      return [...prev, song];
+    });
+  }, []);
+
+  const removeFromQueue = useCallback((index: number) => {
+    setQueue((prev) => {
+      if (index < 0 || index >= prev.length) return prev;
+      const copy = [...prev];
+      copy.splice(index, 1);
+      return copy;
+    });
+    setCurrentIndex((prevIdx) => {
+      if (index < prevIdx) return prevIdx - 1;
+      if (index === prevIdx) {
+        audioRef.current?.pause();
+        return -1;
+      }
+      return prevIdx;
+    });
+  }, []);
+
+  const clearQueue = useCallback(() => {
+    abortRef.current?.abort();
+    audioRef.current?.pause();
+    setQueue([]);
+    setCurrentIndex(-1);
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setLyricsRaw('');
+    setTrackError(null);
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!currentSong) {
+      if (queueRef.current.length > 0) {
+        setCurrentIndex(0);
+        void loadAndPlayAtIndex(queueRef.current[0], 0);
+      }
+      return;
+    }
+    if (audio.paused) {
+      if (!audio.src) {
+        void loadAndPlayAtIndex(currentSong, currentIndexRef.current);
+      } else {
+        void audio.play().catch(() => {});
+      }
+    } else {
+      audio.pause();
+    }
+  }, [currentSong, loadAndPlayAtIndex]);
+
+  const getPreciseTime = useCallback(() => {
+    return audioRef.current?.currentTime ?? 0;
+  }, []);
+
+  const seek = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(seconds)) return;
+    const clamped = Math.max(0, Math.min(seconds, audio.duration || seconds));
+    audio.currentTime = clamped;
+    setCurrentTime(clamped);
+  }, []);
+
+  const setVolume = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setVolumeState(clamped);
+    setMuted(clamped === 0);
+    if (audioRef.current) {
+      audioRef.current.volume = clamped;
+      audioRef.current.muted = clamped === 0;
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const nextMuted = !prev;
+      if (audioRef.current) audioRef.current.muted = nextMuted;
+      return nextMuted;
+    });
+  }, []);
+
+  const cyclePlayMode = useCallback(() => {
+    setPlayMode((prev) => {
+      if (prev === 'loop') return 'single';
+      if (prev === 'single') return 'shuffle';
+      if (prev === 'shuffle') return 'sequence';
+      return 'loop';
+    });
+  }, []);
+
+  const changeQuality = useCallback(
+    (q: QualityLevel) => {
+      const nextCfg = { ...configRef.current, quality: q };
+      updateConfig(nextCfg);
+      const curIdx = currentIndexRef.current;
+      const cur = curIdx >= 0 ? queueRef.current[curIdx] : null;
+      if (cur) {
+        void loadAndPlayAtIndex(cur, curIdx, q);
+      }
+    },
+    [loadAndPlayAtIndex, updateConfig]
+  );
+
+  const startDownload = useCallback((song: Song, quality?: QualityLevel) => {
+    const cfg = configRef.current;
+    const targetQ = quality ?? cfg.quality;
+    void downloadSongWithTags(cfg, song, targetQ, (progress) => {
+      setDownloadsMap((prev) => ({
+        ...prev,
+        [progress.songKey]: progress,
+      }));
+    }).catch(() => {
+      // Error state already emitted to downloadsMap
+    });
+  }, []);
+
+  const dismissDownload = useCallback((songKey: string) => {
+    setDownloadsMap((prev) => {
+      const copy = { ...prev };
+      delete copy[songKey];
+      return copy;
+    });
+  }, []);
+
+  // Global keyboard shortcuts (Space / Left / Right) when focus is not in an input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        seek((audioRef.current?.currentTime || 0) + 5);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        seek((audioRef.current?.currentTime || 0) - 5);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [seek, togglePlay]);
+
+  const downloads = useMemo(() => Object.values(downloadsMap), [downloadsMap]);
+
+  const value: PlayerContextValue = {
+    config,
+    updateConfig,
+    queue,
+    currentIndex,
+    currentSong,
+    grantedQuality,
+    isPlaying,
+    isLoadingTrack,
+    trackError,
+    currentTime,
+    getPreciseTime,
+    duration,
+    volume,
+    muted,
+    playMode,
+    lyricsRaw,
+    lyricsLines: parsedLyrics.lines,
+    lyricsIsTimed: parsedLyrics.isTimed,
+    lyricsIsWordTimed: parsedLyrics.isWordTimed,
+    lyricsPrecision,
+    isLyricsLoading,
+    downloads,
+    playSong,
+    playQueue,
+    addToQueue,
+    removeFromQueue,
+    clearQueue,
+    togglePlay,
+    seek,
+    next,
+    prev,
+    setVolume,
+    toggleMute,
+    cyclePlayMode,
+    changeQuality,
+    startDownload,
+    dismissDownload,
+  };
+
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+};
+
+export function usePlayer(): PlayerContextValue {
+  const ctx = useContext(PlayerContext);
+  if (!ctx) throw new Error('usePlayer must be used within PlayerProvider');
+  return ctx;
+}

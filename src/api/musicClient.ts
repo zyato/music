@@ -1,0 +1,465 @@
+import type { AppConfig, Artist, PlayUrlResult, Playlist, ProviderId, Song } from '../types/music';
+import { apiFetch, upgradeToHttps } from './transport';
+import {
+  DEFAULT_XOR_KEY,
+  buildEnvelope,
+  decodeResponseBody,
+  encodeRequestBody,
+} from './protocol';
+
+function anyToString(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' && Number.isFinite(v)) return String(Math.trunc(v));
+  return String(v).trim();
+}
+
+function anyToInt(v: unknown): number {
+  const s = anyToString(v);
+  if (!s) return 0;
+  const n = Number.parseInt(s, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function firstNonEmpty(...vals: unknown[]): string {
+  for (const v of vals) {
+    const s = anyToString(v);
+    if (s) return s;
+  }
+  return '';
+}
+
+export function normalizeSong(raw: Record<string, unknown>, fallbackSource = ''): Song {
+  const musicId = firstNonEmpty(raw.music_id, raw.musicId);
+  const rawId = anyToString(raw.id);
+  const sourceId = firstNonEmpty(raw.sourceId, raw.source_id);
+  const uniqueId = firstNonEmpty(raw.uniqueId, raw.unique_id);
+  // GetCollectionDetailListById rows put row number in `id` and the real track hash in `music_id`.
+  const id = musicId || rawId || sourceId || uniqueId;
+
+  const sourceType = anyToInt(raw.sourceType ?? raw.source_type);
+  let source = firstNonEmpty(raw.source, raw.provider, fallbackSource).toLowerCase();
+  if (!source) {
+    if (sourceType === 1) source = 'kuwo';
+    else if (sourceType === 2) source = 'netease';
+  }
+
+  let cover = firstNonEmpty(raw.cover, raw.sourcePic, raw.source_pic, raw.pic);
+  if (cover) {
+    cover = upgradeToHttps(cover).replace('albumcover/120', 'albumcover/500');
+  }
+
+  const flac = Boolean(raw.flac || anyToInt(raw.flacType ?? raw.flac_type) !== 0);
+  const hq = Boolean(raw.hq || raw.hasHq || anyToInt(raw.hqType ?? raw.hq_type) !== 0);
+
+  return {
+    id,
+    uniqueId: uniqueId || (musicId && musicId.length >= 16 ? musicId : undefined),
+    source,
+    sourceId: sourceId || id,
+    sourceType,
+    name: firstNonEmpty(raw.name, raw.title),
+    artist: firstNonEmpty(raw.artist, raw.performer),
+    album: firstNonEmpty(raw.album),
+    date: firstNonEmpty(raw.date, raw.releaseDate, raw.release_date),
+    lyricist: firstNonEmpty(raw.lyricist),
+    composer: firstNonEmpty(raw.composer),
+    lyrics: firstNonEmpty(raw.lyrics, raw.lyric, raw.appLyric),
+    cover,
+    duration: anyToInt(raw.duration),
+    flac,
+    hq,
+  };
+}
+
+export function normalizeArtist(raw: Record<string, unknown>, fallbackSource = ''): Artist {
+  return {
+    id: firstNonEmpty(raw.artistId, raw.id, raw.sourceId),
+    name: firstNonEmpty(raw.name, raw.artist),
+    source: firstNonEmpty(raw.source, raw.provider, fallbackSource).toLowerCase(),
+    cover: upgradeToHttps(firstNonEmpty(raw.cover, raw.sourcePic, raw.pic, raw.avatar)),
+    songCount: anyToInt(raw.songCount ?? raw.musicNum),
+    albumCount: anyToInt(raw.albumCount ?? raw.albumNum),
+  };
+}
+
+export function normalizePlaylist(raw: Record<string, unknown>): Playlist {
+  return {
+    id: anyToInt(raw.collectionId ?? raw.id),
+    name: firstNonEmpty(raw.name),
+    description: firstNonEmpty(raw.description, raw.desc),
+    cover: upgradeToHttps(firstNonEmpty(raw.cover, raw.sourcePic, raw.pic)),
+    total: anyToInt(raw.total ?? raw.songCount ?? raw.musicCount),
+    tag: firstNonEmpty(raw.tag) || undefined,
+  };
+}
+
+export function songIdentityKey(song: Pick<Song, 'source' | 'id' | 'sourceId'>): string {
+  return `${song.source || 'unknown'}:${song.id || song.sourceId}`;
+}
+
+export function deduplicateSongs(songs: Song[]): Song[] {
+  const seen = new Set<string>();
+  const out: Song[] = [];
+  for (const s of songs) {
+    const key = `${s.source}\0${s.id}`;
+    if (!s.id || !seen.has(key)) {
+      out.push(s);
+      if (s.id) seen.add(key);
+    }
+  }
+  return out;
+}
+
+export async function requestGatewayEvent<T = Record<string, unknown>>(
+  cfg: AppConfig,
+  event: string,
+  params: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  const base = cfg.baseUrl.replace(/\/+$/, '');
+  const path = (cfg.appRequestPath || '/appRequest').replace(/^\/+/, '');
+  const endpoint = `${base}/${path}`;
+
+  const envelope = buildEnvelope(event, params, {
+    platform: cfg.platform,
+    version: cfg.version,
+  });
+  const encodedBody = encodeRequestBody(envelope, DEFAULT_XOR_KEY);
+
+  const resp = await apiFetch(endpoint, cfg, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'text/plain; charset=utf-8',
+    },
+    body: encodedBody,
+    signal,
+  });
+
+  const rawText = await resp.text();
+  if (!resp.ok) {
+    throw new Error(`API HTTP ${resp.status}: ${rawText.slice(0, 180).trim()}`);
+  }
+
+  const plain = decodeResponseBody(rawText, DEFAULT_XOR_KEY);
+  const parsed = JSON.parse(plain) as Record<string, unknown>;
+  const resCode = typeof parsed.resCode === 'number' ? parsed.resCode : 0;
+  if (resCode !== 0) {
+    throw new Error(`接口 ${event} 失败 (resCode=${resCode}): ${String(parsed.resMsg || '未知错误')}`);
+  }
+  return parsed as T;
+}
+
+export async function searchSongs(
+  cfg: AppConfig,
+  keyword: string,
+  providers: ProviderId[],
+  page = 1,
+  signal?: AbortSignal
+): Promise<{ songs: Song[]; warnings: string[] }> {
+  const trimmed = keyword.trim();
+  if (!trimmed) return { songs: [], warnings: [] };
+  const targetProviders = providers.length > 0 ? providers : cfg.defaultProviders;
+
+  const settled = await Promise.all(
+    targetProviders.map(async (provider) => {
+      try {
+        const res = await requestGatewayEvent<{ musicList?: Record<string, unknown>[] }>(
+          cfg,
+          'Search',
+          {
+            key: trimmed,
+            page,
+            pageSize: cfg.searchLimit,
+            searchType: 1,
+            provider,
+          },
+          signal
+        );
+        const list = Array.isArray(res.musicList) ? res.musicList : [];
+        const sliced = list.slice(0, cfg.searchLimit).map((item) => normalizeSong(item, provider));
+        return { songs: sliced, error: null as Error | null };
+      } catch (err) {
+        return { songs: [] as Song[], error: err instanceof Error ? err : new Error(String(err)) };
+      }
+    })
+  );
+
+  const all: Song[] = [];
+  const warnings: string[] = [];
+  let firstCorsErr: Error | null = null;
+
+  for (let i = 0; i < settled.length; i++) {
+    const r = settled[i];
+    if (r.error) {
+      if (r.error.name === 'AbortError') throw r.error;
+      if (r.error.name === 'CorsBlockedError' && !firstCorsErr) {
+        firstCorsErr = r.error;
+      }
+      warnings.push(`${targetProviders[i]}: ${r.error.message}`);
+    } else {
+      all.push(...r.songs);
+    }
+  }
+
+  if (all.length === 0 && firstCorsErr) {
+    throw firstCorsErr;
+  }
+  if (all.length === 0 && warnings.length > 0) {
+    throw new Error(`全部音源搜索失败: ${warnings.join('; ')}`);
+  }
+
+  return { songs: deduplicateSongs(all), warnings };
+}
+
+export async function searchArtists(
+  cfg: AppConfig,
+  keyword: string,
+  providers: ProviderId[],
+  page = 1,
+  signal?: AbortSignal
+): Promise<{ artists: Artist[]; warnings: string[] }> {
+  const trimmed = keyword.trim();
+  if (!trimmed) return { artists: [], warnings: [] };
+  const valid = providers.filter((p) => p === 'kuwo' || p === 'netease');
+  const targetProviders: ProviderId[] = valid.length > 0 ? valid : ['kuwo', 'netease'];
+
+  const settled = await Promise.all(
+    targetProviders.map(async (provider) => {
+      try {
+        const res = await requestGatewayEvent<{ artistList?: Record<string, unknown>[] }>(
+          cfg,
+          'Search',
+          {
+            key: trimmed,
+            page,
+            pageSize: cfg.searchLimit,
+            searchType: 3,
+            provider,
+          },
+          signal
+        );
+        const list = Array.isArray(res.artistList) ? res.artistList : [];
+        return {
+          artists: list.slice(0, cfg.searchLimit).map((item) => normalizeArtist(item, provider)),
+          error: null as Error | null,
+        };
+      } catch (err) {
+        return { artists: [] as Artist[], error: err instanceof Error ? err : new Error(String(err)) };
+      }
+    })
+  );
+
+  const seen = new Set<string>();
+  const all: Artist[] = [];
+  const warnings: string[] = [];
+  let firstCorsErr: Error | null = null;
+
+  for (let i = 0; i < settled.length; i++) {
+    const r = settled[i];
+    if (r.error) {
+      if (r.error.name === 'AbortError') throw r.error;
+      if (r.error.name === 'CorsBlockedError' && !firstCorsErr) firstCorsErr = r.error;
+      warnings.push(`${targetProviders[i]}: ${r.error.message}`);
+      continue;
+    }
+    for (const a of r.artists) {
+      const key = `${a.source}\0${a.id}`;
+      if (!a.id || !seen.has(key)) {
+        all.push(a);
+        if (a.id) seen.add(key);
+      }
+    }
+  }
+
+  if (all.length === 0 && firstCorsErr) throw firstCorsErr;
+  if (all.length === 0 && warnings.length > 0) {
+    throw new Error(`歌手搜索失败: ${warnings.join('; ')}`);
+  }
+  return { artists: all, warnings };
+}
+
+export async function getArtistSongs(
+  cfg: AppConfig,
+  artist: Artist,
+  page = 1,
+  signal?: AbortSignal
+): Promise<Song[]> {
+  const res = await requestGatewayEvent<{ musicList?: Record<string, unknown>[] }>(
+    cfg,
+    'GetArtistSongs',
+    {
+      source: artist.source,
+      artistId: artist.id,
+      name: artist.name,
+      page: Math.max(1, page),
+    },
+    signal
+  );
+  const list = Array.isArray(res.musicList) ? res.musicList : [];
+  return deduplicateSongs(list.map((item) => normalizeSong(item, artist.source)));
+}
+
+export async function searchPlaylists(
+  cfg: AppConfig,
+  keyword: string,
+  page = 1,
+  signal?: AbortSignal
+): Promise<Playlist[]> {
+  const res = await requestGatewayEvent<{ collectionShareList?: Record<string, unknown>[] }>(
+    cfg,
+    'GetCollectionShareList',
+    {
+      name: keyword.trim(),
+      page: Math.max(1, page),
+      pageSize: cfg.searchLimit,
+    },
+    signal
+  );
+  const list = Array.isArray(res.collectionShareList) ? res.collectionShareList : [];
+  return list.slice(0, cfg.searchLimit).map((item) => normalizePlaylist(item));
+}
+
+export async function getSongById(
+  cfg: AppConfig,
+  songId: string,
+  signal?: AbortSignal
+): Promise<Song | null> {
+  if (!songId) return null;
+  const res = await requestGatewayEvent<Record<string, unknown>>(
+    cfg,
+    'GetSong',
+    { id: songId },
+    signal
+  );
+  const inner =
+    res.song && typeof res.song === 'object' ? (res.song as Record<string, unknown>) : res;
+  const normalized = normalizeSong(inner);
+  if (!normalized.id) {
+    normalized.id = songId;
+  }
+  if (!normalized.name && !normalized.artist) {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Fetches playlist tracks via GetCollectionDetailListById.
+ * Live API returns lightweight detailList rows (`music_id` without title/artist), so we hydrate
+ * missing metadata in bounded parallel batches via GetSong and report incremental progress.
+ */
+export async function getPlaylistSongs(
+  cfg: AppConfig,
+  collectionId: number,
+  signal?: AbortSignal,
+  onProgress?: (songs: Song[], hydratedCount: number, totalCount: number) => void
+): Promise<Song[]> {
+  const res = await requestGatewayEvent<{ detailList?: Record<string, unknown>[] }>(
+    cfg,
+    'GetCollectionDetailListById',
+    {
+      collectionId,
+      ignoreUser: true,
+    },
+    signal
+  );
+  const rawList = Array.isArray(res.detailList) ? res.detailList : [];
+  const songs = deduplicateSongs(rawList.map((item) => normalizeSong(item)));
+
+  const needsHydration = songs
+    .map((song, idx) => ({ song, idx }))
+    .filter(({ song }) => !song.name && Boolean(song.id));
+
+  if (needsHydration.length === 0) {
+    return songs;
+  }
+
+  const working = [...songs];
+  onProgress?.(working.slice(), 0, needsHydration.length);
+
+  let hydrated = 0;
+  const concurrency = 5;
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < needsHydration.length) {
+      if (signal?.aborted) return;
+      const item = needsHydration[cursor++];
+      try {
+        const fetched = await getSongById(cfg, item.song.id, signal);
+        if (fetched) {
+          working[item.idx] = {
+            ...item.song,
+            ...fetched,
+            id: item.song.id,
+            uniqueId: item.song.uniqueId || item.song.id,
+          };
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Keep placeholder entry on per-track fetch failure.
+      } finally {
+        hydrated++;
+        if (hydrated % 3 === 0 || hydrated === needsHydration.length) {
+          onProgress?.(working.slice(), hydrated, needsHydration.length);
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, needsHydration.length) }, worker));
+  return working;
+}
+
+export async function getPlayUrl(
+  cfg: AppConfig,
+  song: Song,
+  quality: number,
+  signal?: AbortSignal
+): Promise<PlayUrlResult> {
+  if (song.id.startsWith('local_')) {
+    throw new Error(`本地曲目 ${song.id} 不包含远程播放直链`);
+  }
+  const res = await requestGatewayEvent<Record<string, unknown>>(
+    cfg,
+    'GetPlayUrl',
+    {
+      id: song.id,
+      title: song.name,
+      album: song.album,
+      artist: song.artist,
+      sourceId: song.sourceId,
+      sourceType: song.sourceType,
+      refresh_origin: false,
+      q: quality,
+    },
+    signal
+  );
+
+  const playUrl = firstNonEmpty(res.playUrl, res.vipPlayUrl);
+  if (!playUrl) {
+    throw new Error('接口未返回有效的播放直链（该音源可能暂不可用）');
+  }
+
+  const grantedQuality = anyToInt(res.quality) || anyToInt(res.qualityType) || quality;
+  const fileSize = anyToInt(res.fileSize);
+
+  return {
+    url: upgradeToHttps(playUrl),
+    vipPlayUrl: firstNonEmpty(res.vipPlayUrl) || undefined,
+    quality: grantedQuality,
+    fileSize,
+  };
+}
+
+export async function getGatewayLyric(
+  cfg: AppConfig,
+  songId: string,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!songId) return '';
+  const res = await requestGatewayEvent<{ lyric?: string }>(cfg, 'GetLyric', { id: songId }, signal);
+  return typeof res.lyric === 'string' ? res.lyric : '';
+}

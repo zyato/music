@@ -1,0 +1,15 @@
+name = "music-cors-proxy"
+main = "cors-proxy.js"
+compatibility_date = "2026-01-01"
+
+# 1. 绑定自定义域名后，将 workers_dev 设为 false 即可彻底关闭并隐藏 *.workers.dev 子域名：
+# workers_dev = false
+# routes = [
+#   { pattern = "api.yourdomain.com", custom_domain = true }
+# ]
+
+# 2. 允许访问此代理的前端 Origin 白名单（逗号分隔，不含末尾斜杠和路径）。
+#    推荐直接在 Cloudflare 后台 Settings -> Variables and Secrets 里配置 ALLOWED_ORIGINS，
+#    避免把你的域名提交到 Public 仓库。
+# [vars]
+# ALLOWED_ORIGINS = "https://your-site.github.io"

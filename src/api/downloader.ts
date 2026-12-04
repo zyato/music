@@ -1,0 +1,224 @@
+import type { AppConfig, DownloadProgress, QualityLevel, Song } from '../types/music';
+import {
+  concatUint8Arrays,
+  detectAudioExt,
+  detectImageMime,
+  embedAudioTags,
+} from '../tagger';
+import { enrichSong } from './enrich';
+import { classifyLyricsType, extractCreditsFromLyrics, fetchLyrics } from './lyrics';
+import { upgradeToHttps } from './transport';
+import { getPlayUrl, songIdentityKey } from './musicClient';
+
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
+
+export function sanitizeFilename(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return !cleaned || cleaned === '.' ? 'untitled' : cleaned;
+}
+
+export async function downloadCoverBytes(
+  coverUrl: string,
+  signal?: AbortSignal
+): Promise<{ data: Uint8Array; mime: string } | null> {
+  const safeUrl = upgradeToHttps(coverUrl);
+  if (!safeUrl) return null;
+  try {
+    const resp = await fetch(safeUrl, { signal });
+    if (!resp.ok) return null;
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    if (buf.length === 0 || buf.length > MAX_COVER_BYTES) return null;
+    return { data: buf, mime: detectImageMime(buf) };
+  } catch {
+    return null;
+  }
+}
+
+function triggerBrowserSave(bytes: Uint8Array, filename: string, mimeType: string): void {
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const blob = new Blob([buffer], { type: mimeType });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15_000);
+}
+
+export function downloadLyricsLrc(song: Song, lyricsText: string): void {
+  const content = (lyricsText || song.lyrics || '').trim();
+  if (!content) return;
+  const bytes = new TextEncoder().encode(content);
+  const base = sanitizeFilename(song.artist ? `${song.artist} - ${song.name}` : song.name);
+  triggerBrowserSave(bytes, `${base}.lrc`, 'text/plain; charset=utf-8');
+}
+
+export async function downloadSongWithTags(
+  cfg: AppConfig,
+  rawSong: Song,
+  quality: QualityLevel,
+  onProgress: (progress: DownloadProgress) => void,
+  signal?: AbortSignal
+): Promise<{ song: Song; filename: string; tagSummary: string }> {
+  const songKey = songIdentityKey(rawSong);
+  const emit = (patch: Partial<DownloadProgress>) =>
+    onProgress({
+      songKey,
+      songName: rawSong.name || rawSong.id,
+      artist: rawSong.artist || '未知歌手',
+      stage: 'metadata',
+      loaded: 0,
+      total: 0,
+      percent: 0,
+      ...patch,
+    });
+
+  try {
+    // 1. Enrich metadata & lyrics in parallel
+    emit({ stage: 'metadata', percent: 5 });
+    const enriched = rawSong.enriched ? { ...rawSong } : await enrichSong(cfg, rawSong, signal);
+    let lyrics = enriched.lyrics;
+    if (!lyrics) {
+      lyrics = await fetchLyrics(cfg, enriched, signal).catch(() => '');
+    }
+    if (lyrics) {
+      enriched.lyrics = lyrics;
+      const credits = extractCreditsFromLyrics(lyrics);
+      if (!enriched.lyricist && credits.lyricist) enriched.lyricist = credits.lyricist;
+      if (!enriched.composer && credits.composer) enriched.composer = credits.composer;
+    }
+
+    // 2. Resolve PlayUrl + download album cover in parallel
+    emit({
+      stage: 'url',
+      songName: enriched.name || rawSong.name,
+      artist: enriched.artist || rawSong.artist,
+      percent: 12,
+    });
+    const [playRes, coverRes] = await Promise.all([
+      getPlayUrl(cfg, enriched, quality, signal),
+      enriched.cover ? downloadCoverBytes(enriched.cover, signal) : Promise.resolve(null),
+    ]);
+
+    // 3. Stream audio directly from player.zpod.net (measured live: ACAO: *)
+    emit({
+      stage: 'downloading',
+      songName: enriched.name || rawSong.name,
+      artist: enriched.artist || rawSong.artist,
+      total: playRes.fileSize || 0,
+      percent: 15,
+    });
+
+    const audioResp = await fetch(playRes.url, { signal });
+    if (!audioResp.ok) {
+      throw new Error(`音频流下载失败: HTTP ${audioResp.status}`);
+    }
+    const contentType = audioResp.headers.get('content-type') || '';
+    const headerLen = Number.parseInt(audioResp.headers.get('content-length') || '0', 10);
+    const total = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : playRes.fileSize || 0;
+
+    let audioBytes: Uint8Array;
+    if (audioResp.body && typeof audioResp.body.getReader === 'function') {
+      const reader = audioResp.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let loaded = 0;
+      let lastEmit = 0;
+
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loaded += value.length;
+          const now = Date.now();
+          if (now - lastEmit >= 120) {
+            const pct = total > 0 ? Math.min(94, Math.round(15 + (loaded / total) * 79)) : 50;
+            emit({
+              stage: 'downloading',
+              songName: enriched.name || rawSong.name,
+              artist: enriched.artist || rawSong.artist,
+              loaded,
+              total,
+              percent: pct,
+            });
+            lastEmit = now;
+          }
+        }
+      }
+      audioBytes = concatUint8Arrays(chunks);
+    } else {
+      audioBytes = new Uint8Array(await audioResp.arrayBuffer());
+    }
+
+    if (audioBytes.length === 0) {
+      throw new Error('下载到的音频数据为空');
+    }
+
+    // 4. Detect real format from magic bytes & embed metadata tags
+    emit({
+      stage: 'tagging',
+      songName: enriched.name || rawSong.name,
+      artist: enriched.artist || rawSong.artist,
+      loaded: audioBytes.length,
+      total: total || audioBytes.length,
+      percent: 96,
+    });
+
+    const ext = detectAudioExt(playRes.url, contentType, audioBytes);
+    const tagRes = embedAudioTags(audioBytes, ext, {
+      title: enriched.name,
+      artist: enriched.artist,
+      album: enriched.album,
+      date: enriched.date,
+      lyricist: enriched.lyricist,
+      composer: enriched.composer,
+      lyrics: enriched.lyrics,
+      coverData: coverRes?.data,
+      coverMime: coverRes?.mime,
+    });
+
+    const baseName = sanitizeFilename(
+      enriched.artist ? `${enriched.artist} - ${enriched.name}` : enriched.name || enriched.id
+    );
+    const filename = `${baseName}${ext === '.audio' ? '.mp3' : ext}`;
+    const mimeOut =
+      ext === '.flac' ? 'audio/flac' : ext === '.m4a' ? 'audio/mp4' : 'audio/mpeg';
+
+    triggerBrowserSave(tagRes.bytes, filename, mimeOut);
+
+    const hasCover = Boolean(coverRes);
+    const hasLyrics = classifyLyricsType(enriched.lyrics) !== '无歌词';
+    const extras = [hasCover ? '已附封面' : '', hasLyrics ? '已附歌词' : '']
+      .filter(Boolean)
+      .join(' · ');
+    const tagSummary = tagRes.tagged
+      ? `已保存${extras ? ` (${extras})` : ''}`
+      : tagRes.warning || '已保存音频';
+
+    emit({
+      stage: 'done',
+      songName: enriched.name || rawSong.name,
+      artist: enriched.artist || rawSong.artist,
+      loaded: tagRes.bytes.length,
+      total: tagRes.bytes.length,
+      percent: 100,
+      filename,
+      tagSummary,
+    });
+
+    return { song: enriched, filename, tagSummary };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emit({
+      stage: 'error',
+      error: msg,
+    });
+    throw err;
+  }
+}

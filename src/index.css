@@ -1,0 +1,246 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: #07070a;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+/* --- Ambient Aurora Background --- */
+@keyframes aurora-float-1 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 6%, 0) scale(1.12);
+  }
+}
+
+@keyframes aurora-float-2 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(1.15);
+  }
+}
+
+@keyframes aurora-float-3 {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  50% {
+    transform: translate3d(3%, -6%, 0) scale(0.95);
+  }
+}
+
+.animate-aurora-1 {
+  animation: aurora-float-1 18s ease-in-out infinite;
+}
+
+.animate-aurora-2 {
+  animation: aurora-float-2 22s ease-in-out infinite;
+}
+
+.animate-aurora-3 {
+  animation: aurora-float-3 26s ease-in-out infinite;
+}
+
+/* --- Equalizer / Soundwave Bars --- */
+@keyframes eq-bar {
+  0%, 100% {
+    transform: scaleY(0.22);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar-1 {
+  animation: eq-bar 0.72s ease-in-out infinite;
+}
+.eq-bar-2 {
+  animation: eq-bar 0.54s ease-in-out 0.14s infinite;
+}
+.eq-bar-3 {
+  animation: eq-bar 0.64s ease-in-out 0.28s infinite;
+}
+
+/* --- Vinyl Disc Slow Rotation --- */
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-vinyl-spin {
+  animation: vinyl-spin 18s linear infinite;
+}
+
+/* --- Staggered Entrance --- */
+@keyframes fade-up-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* --- Modal / Drawer Transitions --- */
+@keyframes drawer-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-drawer-up {
+  animation: drawer-up 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-slide-right {
+  animation: slide-in-right 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* --- Interlude Breathing Dots --- */
+@keyframes interlude-pulse {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.interlude-dot-1 {
+  animation: interlude-pulse 1.4s ease-in-out infinite;
+}
+.interlude-dot-2 {
+  animation: interlude-pulse 1.4s ease-in-out 0.24s infinite;
+}
+.interlude-dot-3 {
+  animation: interlude-pulse 1.4s ease-in-out 0.48s infinite;
+}
+
+/* --- Lyrics Viewport Smooth Top/Bottom Fade Mask --- */
+.lyrics-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 14%,
+    #000 26%,
+    #000 74%,
+    rgba(0, 0, 0, 0.85) 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 14%,
+    #000 26%,
+    #000 74%,
+    rgba(0, 0, 0, 0.85) 86%,
+    transparent 100%
+  );
+}
+
+/* --- Karaoke Gradient Sweep Text --- */
+.lyric-sweep-text {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  background-repeat: no-repeat;
+}
+
+/* --- Subtle Vinyl Groove Texture --- */
+.vinyl-grooves {
+  background:
+    radial-gradient(circle at center, #18181b 0%, #18181b 22%, transparent 22.5%),
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.045) 0px,
+      rgba(255, 255, 255, 0.045) 1px,
+      rgba(9, 9, 11, 0.96) 2px,
+      rgba(9, 9, 11, 0.96) 4px
+    );
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* --- Custom Sleek Range Slider --- */
+input[type="range"].music-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"].music-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(251, 146, 60, 0.8);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].music-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.25);
+}
