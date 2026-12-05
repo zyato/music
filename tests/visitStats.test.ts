@@ -374,8 +374,11 @@ describe('Worker /visit and /stats endpoints', () => {
       expect(statsResp.status).toBe(200);
       const data = (await statsResp.json()) as {
         daily: { day: string; visits: number }[];
+        ips: { firstSeen: string; lastSeen: string }[];
       };
       expect(data.daily).toEqual([{ day: '2026-12-06', visits: 1 }]);
+      expect(data.ips[0]?.firstSeen).toBe('2026-12-06T00:30:00.000+08:00');
+      expect(data.ips[0]?.lastSeen).toBe('2026-12-06T00:30:00.000+08:00');
     } finally {
       vi.useRealTimers();
     }

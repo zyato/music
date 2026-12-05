@@ -809,8 +809,19 @@ function extractClientMeta(request) {
 
 const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
 
+function formatUtc8Iso(date) {
+  return new Date(date.getTime() + UTC8_OFFSET_MS).toISOString().replace('Z', '+08:00');
+}
+
+function normalizeUtc8Iso(value) {
+  const str = String(value || '');
+  if (!str || str.endsWith('+08:00')) return str;
+  const parsed = Date.parse(str);
+  return Number.isFinite(parsed) ? formatUtc8Iso(new Date(parsed)) : str;
+}
+
 function formatUtc8Date(date) {
-  return new Date(date.getTime() + UTC8_OFFSET_MS).toISOString().slice(0, 10);
+  return formatUtc8Iso(date).slice(0, 10);
 }
 
 async function visitAdapter(request, env, origin, ctx) {
@@ -839,8 +850,8 @@ async function visitAdapter(request, env, origin, ctx) {
   }
 
   const now = new Date();
-  const nowIso = now.toISOString();
-  const day = formatUtc8Date(now);
+  const nowIso = formatUtc8Iso(now);
+  const day = nowIso.slice(0, 10);
 
   const upsertIpStmt = env.STATS_DB.prepare(
     `INSERT INTO ip_visits (ip, visits, country, city, asn, as_org, first_seen, last_seen)
@@ -980,8 +991,8 @@ async function statsAdapter(request, env, origin, allowedOrigins) {
       city: String(row.city || ''),
       asn: Number(row.asn || 0),
       asOrg: String(row.as_org || ''),
-      firstSeen: String(row.first_seen || ''),
-      lastSeen: String(row.last_seen || ''),
+      firstSeen: normalizeUtc8Iso(row.first_seen),
+      lastSeen: normalizeUtc8Iso(row.last_seen),
     }));
 
     const daily = (dailyRes?.results || []).map((row) => ({
