@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  ChevronRight,
   Download,
   FileText,
   Loader2,
@@ -44,8 +45,8 @@ interface LyricLineRowProps {
   scale: number;
   lite: boolean;
   lyricsIsTimed: boolean;
-  /** Only passed for the single active line so non-active rows stay memoized at 0 re-renders */
-  activeLyricTime: number | null;
+  /** Attached only on the active row so rAF updates karaoke sweep via direct DOM mutation (0 React re-renders) */
+  activeSweepRef?: React.RefObject<HTMLSpanElement | null>;
   onSelectLine: (lineTime: number) => void;
   setRowRef: (index: number, el: HTMLButtonElement | null) => void;
 }
@@ -59,16 +60,10 @@ const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
     scale,
     lite,
     lyricsIsTimed,
-    activeLyricTime,
+    activeSweepRef,
     onSelectLine,
     setRowRef,
   }) => {
-    const lineDur = Math.max(0.25, line.endTime - line.time);
-    const linePct =
-      !lite && isActive && activeLyricTime !== null
-        ? Math.max(0, Math.min(100, ((activeLyricTime - line.time) / lineDur) * 100))
-        : 0;
-
     return (
       <button
         ref={(el) => setRowRef(index, el)}
@@ -103,38 +98,39 @@ const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
           </span>
         )}
 
-        {!lite && isActive && activeLyricTime !== null && line.words && line.words.length > 0 ? (
-          <span className="inline-flex flex-wrap justify-center lg:justify-start text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14">
-            {line.words.map((w, wi) => {
-              const wDur = Math.max(0.08, w.endTime - w.time);
-              const wPct = Math.max(
-                0,
-                Math.min(100, ((activeLyricTime - w.time) / wDur) * 100)
-              );
-              const isWordSinging = wPct > 0 && wPct < 100;
-              return (
-                <span
-                  key={wi}
-                  className="lyric-sweep-text inline-block transition-transform duration-150"
-                  style={{
-                    transform: isWordSinging ? 'translateY(-1.5px)' : undefined,
-                    backgroundImage: WORD_SWEEP_BG,
-                    backgroundSize: '200% 100%',
-                    backgroundPosition: `${(100 - wPct).toFixed(1)}% 0%`,
-                  }}
-                >
-                  {w.text}
-                </span>
-              );
-            })}
+        {!lite && isActive && line.words && line.words.length > 0 ? (
+          <span
+            ref={activeSweepRef}
+            data-sweep-mode="words"
+            className="inline-flex flex-wrap justify-center lg:justify-start text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14"
+          >
+            {line.words.map((w, wi) => (
+              <span
+                key={wi}
+                data-ws={w.time}
+                data-we={w.endTime}
+                className="lyric-sweep-text inline-block"
+                style={{
+                  backgroundImage: WORD_SWEEP_BG,
+                  backgroundSize: '200% 100%',
+                  backgroundPosition: '100% 0%',
+                }}
+              >
+                {w.text}
+              </span>
+            ))}
           </span>
         ) : !lite && isActive ? (
           <span
+            ref={activeSweepRef}
+            data-sweep-mode="line"
+            data-ls={line.time}
+            data-le={line.endTime}
             className="lyric-sweep-text inline-block text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14"
             style={{
               backgroundImage: LINE_SWEEP_BG,
               backgroundSize: '200% 100%',
-              backgroundPosition: `${(100 - linePct).toFixed(1)}% 0%`,
+              backgroundPosition: '100% 0%',
             }}
           >
             {line.text}
@@ -168,7 +164,6 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     isPlaying,
     isLoadingTrack,
     trackError,
-    currentTime,
     getPreciseTime,
     duration,
     playMode,
@@ -200,11 +195,20 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   const animateDrawerOnOpenRef = useRef(false);
   const lastSongKeyRef = useRef('');
   const animateTrackInRef = useRef(false);
+  const activeSweepRef = useRef<HTMLSpanElement | null>(null);
+  // 2-slot ref arrays: slot 0 = desktop controls, slot 1 = mobile controls (avoids mobile overriding desktop refs)
+  const seekFillRefs = useRef<(HTMLDivElement | null)[]>([null, null]);
+  const seekMarkerRefs = useRef<(HTMLDivElement | null)[]>([null, null]);
+  const seekInputRefs = useRef<(HTMLInputElement | null)[]>([null, null]);
+  const seekTimeRefs = useRef<(HTMLSpanElement | null)[]>([null, null]);
+  const lastSecTextRef = useRef<string>('');
   const [userScrolling, setUserScrolling] = useState(false);
-  const [smoothTime, setSmoothTime] = useState(currentTime);
   const [mobileTab, setMobileTab] = useState<'cover' | 'lyrics'>('cover');
+  const [activeIdx, setActiveIdx] = useState<number>(-1);
+  const [lyricOffsetOpen, setLyricOffsetOpen] = useState(false);
 
   const songKey = currentSong ? `${currentSong.source}-${currentSong.id}-${currentSong.name}` : '';
+  const effectiveDuration = duration || currentSong?.duration || 0;
 
   // Only animate drawer/stage entrance on actual open or track change, never when toggling lite <-> dynamic
   if (lite) {
@@ -225,38 +229,112 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     lastSongKeyRef.current = songKey;
   }
 
-  // Throttled ~12fps sync in dynamic mode; halts when paused, lite, or tab hidden
-  useEffect(() => {
-    setSmoothTime(currentTime);
-    if (!open || !isPlaying || lite) return;
-
-    let rafId = 0;
-    let lastUpdate = 0;
-
-    const tick = (now: number) => {
-      rafId = 0;
-      if (document.hidden) return;
-      if (now - lastUpdate >= 80) {
-        setSmoothTime(getPreciseTime());
-        lastUpdate = now;
+  // Zero-Layout / Zero-setState DOM updater for seekbar + active lyric karaoke sweep
+  const applyVisualTime = useCallback(
+    (audioSec: number) => {
+      const ratio = effectiveDuration > 0 ? Math.min(1, Math.max(0, audioSec / effectiveDuration)) : 0;
+      const pct = ratio * 100;
+      const fillTransform = `scaleX(${ratio.toFixed(4)})`;
+      const markerTransform = `translate3d(${pct.toFixed(2)}%, 0, 0)`;
+      const inputVal = String(Math.min(audioSec, effectiveDuration || 100));
+      const nextTimeText = formatTime(audioSec);
+      const timeChanged = nextTimeText !== lastSecTextRef.current;
+      if (timeChanged) {
+        lastSecTextRef.current = nextTimeText;
       }
-      rafId = window.requestAnimationFrame(tick);
+
+      for (let slot = 0; slot < 2; slot++) {
+        const fillEl = seekFillRefs.current[slot];
+        if (fillEl) fillEl.style.transform = fillTransform;
+        const markerEl = seekMarkerRefs.current[slot];
+        if (markerEl) markerEl.style.transform = markerTransform;
+        const inputEl = seekInputRefs.current[slot];
+        if (inputEl) inputEl.value = inputVal;
+        if (timeChanged) {
+          const timeEl = seekTimeRefs.current[slot];
+          if (timeEl) timeEl.textContent = nextTimeText;
+        }
+      }
+
+      if (lyricsIsTimed) {
+        const nextIdx = findActiveLyricIndex(lyricsLines, audioSec + lyricOffset);
+        setActiveIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+      } else {
+        setActiveIdx((prev) => (prev === -1 ? prev : -1));
+      }
+
+      const sweepEl = activeSweepRef.current;
+      if (!sweepEl || lite) return;
+      const lyricSec = audioSec + lyricOffset;
+      const mode = sweepEl.dataset.sweepMode;
+      if (mode === 'line') {
+        const ls = Number(sweepEl.dataset.ls || 0);
+        const le = Number(sweepEl.dataset.le || ls + 0.25);
+        const pctLine = Math.round(
+          Math.max(0, Math.min(100, ((lyricSec - ls) / Math.max(0.25, le - ls)) * 100))
+        );
+        const pos = `${100 - pctLine}% 0%`;
+        if (sweepEl.dataset.lp !== pos) {
+          sweepEl.dataset.lp = pos;
+          sweepEl.style.backgroundPosition = pos;
+        }
+      } else if (mode === 'words') {
+        const children = sweepEl.children;
+        for (let i = 0; i < children.length; i++) {
+          const span = children[i] as HTMLElement;
+          const ws = Number(span.dataset.ws || 0);
+          const we = Number(span.dataset.we || ws + 0.08);
+          const wPct = Math.round(
+            Math.max(0, Math.min(100, ((lyricSec - ws) / Math.max(0.08, we - ws)) * 100))
+          );
+          const pos = `${100 - wPct}% 0%`;
+          if (span.dataset.lp !== pos) {
+            span.dataset.lp = pos;
+            span.style.backgroundPosition = pos;
+          }
+        }
+      }
+    },
+    [effectiveDuration, lite, lyricOffset, lyricsIsTimed, lyricsLines]
+  );
+
+  // Sync once on open, track switch, pause/resume, lyric offset change, or active line change
+  useEffect(() => {
+    if (!open) return;
+    lastSecTextRef.current = '';
+    applyVisualTime(getPreciseTime());
+  }, [open, songKey, activeIdx, isPlaying, lite, lyricOffset, lyricsLines, applyVisualTime, getPreciseTime]);
+
+  // Single 100ms interval while playing (zero 60Hz rAF wakeups; halts when paused or tab hidden)
+  useEffect(() => {
+    if (!open || !isPlaying) return;
+
+    let timerId: number | null = null;
+    const stepMs = lite ? 250 : 125;
+
+    const stop = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
     };
 
     const start = () => {
-      if (document.hidden || rafId) return;
-      lastUpdate = 0;
-      rafId = window.requestAnimationFrame(tick);
+      if (document.hidden || timerId !== null) return;
+      applyVisualTime(getPreciseTime());
+      timerId = window.setInterval(() => {
+        if (document.hidden) {
+          stop();
+          return;
+        }
+        applyVisualTime(getPreciseTime());
+      }, stepMs);
     };
 
     const onVisibilityChange = () => {
       if (document.hidden) {
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        stop();
       } else {
-        setSmoothTime(getPreciseTime());
         start();
       }
     };
@@ -264,18 +342,10 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     start();
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stop();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [open, isPlaying, lite, currentTime, getPreciseTime]);
-
-  const activeTime = lite ? currentTime : smoothTime;
-  const effectiveLyricTime = activeTime + lyricOffset;
-
-  const activeIdx = useMemo(
-    () => (lyricsIsTimed ? findActiveLyricIndex(lyricsLines, effectiveLyricTime) : -1),
-    [lyricsIsTimed, lyricsLines, effectiveLyricTime]
-  );
+  }, [open, isPlaying, lite, getPreciseTime, applyVisualTime]);
 
   // Smooth cubic ease-out scroll in both dynamic and lightweight modes (runs only on line change)
   const glideScrollTo = useCallback(
@@ -344,18 +414,19 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     (lineTime: number) => {
       const targetAudioTime = Math.max(0, lineTime - lyricOffset);
       setUserScrolling(false);
-      setSmoothTime(targetAudioTime);
+      applyVisualTime(targetAudioTime);
       seek(targetAudioTime);
     },
-    [lyricOffset, seek]
+    [lyricOffset, seek, applyVisualTime]
   );
 
   if (!open || !currentSong) return null;
 
   const provider = getProviderMeta(currentSong.source);
-  const effectiveDuration = duration || currentSong.duration || 0;
-  const progressPct =
-    effectiveDuration > 0 ? Math.min(100, (activeTime / effectiveDuration) * 100) : 0;
+  const initialAudioTime = getPreciseTime();
+  const initialRatio =
+    effectiveDuration > 0 ? Math.min(1, Math.max(0, initialAudioTime / effectiveDuration)) : 0;
+  const progressPct = initialRatio * 100;
 
   const handleManualScroll = () => {
     if (scrollAnimRef.current) {
@@ -415,7 +486,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       ? '同步'
       : `${lyricOffset > 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`;
 
-  const controlsBlock = (
+  const renderControlsBlock = (slot: 0 | 1) => (
     <div className="w-full max-w-md mx-auto space-y-3 sm:space-y-4">
       {trackError && (
         <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 backdrop-blur-md px-3 py-2 text-xs text-rose-100 text-center">
@@ -423,53 +494,56 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         </div>
       )}
 
-      {/* Glowing Liquid Seekbar with Running Pet */}
+      {/* Glowing Liquid Seekbar with Running Pet (pure GPU transform: scaleX + translate3d, 0 Layout) */}
       <div className="space-y-1.5 pt-4">
         <div className="relative h-6 flex items-center group">
           <div className="relative w-full h-1.5 group-hover:h-2 rounded-full bg-white/15 overflow-hidden transition-[height] duration-200">
             <div
-              className={`relative h-full rounded-full bg-gradient-to-r from-orange-400 via-rose-400 to-amber-300 ${
+              ref={(el) => {
+                seekFillRefs.current[slot] = el;
+              }}
+              className={`relative w-full h-full origin-left rounded-full bg-gradient-to-r from-orange-400 via-rose-400 to-amber-300 ${
                 !lite ? 'shadow-[0_0_16px_rgba(251,146,60,0.65)]' : ''
               }`}
-              style={{ width: `${progressPct}%` }}
-            >
-              {!lite && isPlaying && (
-                <div className="absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent animate-progress-shimmer" />
-              )}
-            </div>
+              style={{ transform: `scaleX(${initialRatio.toFixed(4)})` }}
+            />
           </div>
 
-          {/* Running Dog GIF perched on the playhead (switches to static PNG when paused/lite) */}
-          <span
+          {/* Single GPU-translated marker layer for Running Dog + Playhead Orb */}
+          <div
+            ref={(el) => {
+              seekMarkerRefs.current[slot] = el;
+            }}
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[calc(50%-10px)] -translate-x-1/2 select-none"
-            style={{ left: `${progressPct}%` }}
+            className="pointer-events-none absolute inset-0"
+            style={{ transform: `translate3d(${progressPct.toFixed(2)}%, 0, 0)` }}
           >
-            <img
-              src={!lite && isPlaying ? runningDogGif : runningDogStill}
-              alt=""
-              draggable={false}
-              className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
-            />
-          </span>
+            <span className="absolute left-0 bottom-[calc(50%-10px)] -translate-x-1/2 select-none">
+              <img
+                src={!lite && isPlaying ? runningDogGif : runningDogStill}
+                alt=""
+                draggable={false}
+                className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
+              />
+            </span>
 
-          {/* Glowing Playhead Orb in Dynamic Mode */}
-          {!lite && (
-            <span
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150"
-              style={{ left: `${progressPct}%` }}
-            />
-          )}
+            {!lite && (
+              <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150" />
+            )}
+          </div>
 
           <input
+            ref={(el) => {
+              seekInputRefs.current[slot] = el;
+            }}
             type="range"
             min={0}
             max={effectiveDuration || 100}
             step={0.1}
-            value={Math.min(activeTime, effectiveDuration || 100)}
+            defaultValue={Math.min(initialAudioTime, effectiveDuration || 100)}
             onChange={(e) => {
               const val = Number(e.target.value);
-              setSmoothTime(val);
+              applyVisualTime(val);
               seek(val);
             }}
             aria-label="播放进度"
@@ -477,7 +551,13 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           />
         </div>
         <div className="flex justify-between text-[11px] text-zinc-300/80 tabular-nums font-medium">
-          <span>{formatTime(activeTime)}</span>
+          <span
+            ref={(el) => {
+              seekTimeRefs.current[slot] = el;
+            }}
+          >
+            {formatTime(initialAudioTime)}
+          </span>
           <span>{formatTime(effectiveDuration)}</span>
         </div>
       </div>
@@ -510,13 +590,10 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           <SkipBack size={22} />
         </button>
 
-        {/* Hero Play/Pause Button with Sonar Pulse Rings */}
+        {/* Hero Play/Pause Button with Single Sonar Pulse Ring */}
         <div className="relative flex items-center justify-center">
           {!lite && isPlaying && (
-            <>
-              <span className="pointer-events-none absolute inset-0 rounded-full border border-orange-400/55 animate-sonar-ring" />
-              <span className="pointer-events-none absolute inset-0 rounded-full border border-rose-400/45 animate-sonar-ring-delay" />
-            </>
+            <span className="pointer-events-none absolute inset-0 rounded-full border border-orange-400/50 animate-sonar-ring" />
           )}
           <button
             type="button"
@@ -597,21 +674,15 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                 src={currentSong.cover}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 saturate-[1.7] scale-110 transform-gpu will-change-transform"
+                className="absolute inset-0 w-full h-full object-cover blur-lg opacity-25 saturate-[1.5] scale-105 transform-gpu"
               />
             ) : (
               <div className="w-full h-full aurora-bg opacity-90" />
             )}
 
-            {/* Zero-blur Radial Gradient Drifting Aurora Orbs */}
-            <div
-              style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
-              className="absolute -top-36 -left-28 w-[52vw] max-w-[640px] aspect-square rounded-full aurora-orb-warm animate-orb-pulse"
-            />
-            <div
-              style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
-              className="absolute -bottom-40 -right-24 w-[56vw] max-w-[680px] aspect-square rounded-full aurora-orb-cool animate-orb-pulse-slow"
-            />
+            {/* Static Zero-blur Radial Gradient Aurora Orbs (eliminates 60fps half-screen alpha overdraw) */}
+            <div className="absolute -top-36 -left-28 w-[52vw] max-w-[640px] aspect-square rounded-full aurora-orb-warm opacity-60" />
+            <div className="absolute -bottom-40 -right-24 w-[56vw] max-w-[680px] aspect-square rounded-full aurora-orb-cool opacity-55" />
 
             {/* Cinema-grade contrast vignette */}
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(8,8,12,0.34)_0%,rgba(6,6,9,0.76)_68%,rgba(5,5,8,0.94)_100%)]" />
@@ -727,7 +798,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                   isPlaying ? 'translate-x-5 sm:translate-x-7' : '-translate-x-3'
                 }`}
               >
-                <div className="relative w-full h-full rounded-full border border-white/18 shadow-[0_16px_45px_rgba(0,0,0,0.85)] overflow-hidden">
+                <div className="relative w-full h-full rounded-full border border-white/18 shadow-[0_16px_45px_rgba(0,0,0,0.85)]">
                   <div
                     className="w-full h-full rounded-full vinyl-grooves flex items-center justify-center animate-vinyl-spin"
                     style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
@@ -822,7 +893,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                   alt={currentSong.name}
                   className={`w-48 h-48 sm:w-68 sm:h-68 ring-1 ring-white/20 ${
                     !lite
-                      ? 'shadow-[0_24px_65px_rgba(0,0,0,0.82),0_0_40px_rgba(249,115,22,0.18)]'
+                      ? 'shadow-[0_16px_36px_rgba(0,0,0,0.78),0_0_24px_rgba(249,115,22,0.16)]'
                       : 'shadow-[0_20px_50px_rgba(0,0,0,0.75)]'
                   }`}
                   roundedClass="rounded-2xl"
@@ -887,9 +958,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           <button
             type="button"
             onClick={() => setMobileTab('lyrics')}
-            className={`lg:hidden w-full max-w-sm px-4 py-2.5 rounded-2xl bg-white/[0.06] active:bg-white/[0.12] border border-white/[0.08] text-center space-y-1 transition-colors ${
-              !lite ? 'backdrop-blur-xl' : ''
-            }`}
+            className="lg:hidden w-full max-w-sm px-4 py-2.5 rounded-2xl bg-black/35 active:bg-white/[0.12] border border-white/[0.08] text-center space-y-1 transition-colors"
           >
             <p className="text-xs font-semibold text-orange-200 truncate">
               {currentLinePreview || (isLyricsLoading ? '歌词加载中...' : '点击查看歌词')}
@@ -900,7 +969,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           </button>
 
           {/* Desktop Controls inside Left Pane */}
-          <div className="hidden lg:block w-full">{controlsBlock}</div>
+          <div className="hidden lg:block w-full">{renderControlsBlock(0)}</div>
         </div>
 
         {/* Right Pane: Cinematic Synced Scrolling Lyrics */}
@@ -927,13 +996,25 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             )}
           </div>
 
+          {/* Static top/bottom fade edges (zero per-frame mask-image alpha recompositing) */}
+          {!lite && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-16 sm:h-24 z-10 bg-gradient-to-b from-[#060609]/90 via-[#060609]/45 to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-24 z-10 bg-gradient-to-t from-[#060609]/90 via-[#060609]/45 to-transparent"
+              />
+            </>
+          )}
+
           <div
             ref={containerRef}
             onWheel={handleManualScroll}
             onTouchMove={handleManualScroll}
-            className={`flex-1 overflow-y-auto px-2 sm:px-8 py-[18vh] sm:py-[26vh] space-y-4 sm:space-y-5 text-center lg:text-left no-scrollbar ${
-              lite ? '' : 'lyrics-mask'
-            }`}
+            className="flex-1 overflow-y-auto px-2 sm:px-8 py-[18vh] sm:py-[26vh] space-y-4 sm:space-y-5 text-center lg:text-left no-scrollbar"
           >
             {isLyricsLoading && lyricsLines.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 py-20 text-zinc-300/80 text-sm">
@@ -990,7 +1071,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                       scale={scale}
                       lite={lite}
                       lyricsIsTimed={lyricsIsTimed}
-                      activeLyricTime={isActive ? effectiveLyricTime : null}
+                      activeSweepRef={isActive ? activeSweepRef : undefined}
                       onSelectLine={handleSelectLyricLine}
                       setRowRef={setRowRef}
                     />
@@ -1000,38 +1081,64 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             )}
           </div>
 
-          {/* Floating Lyric Timing Offset Controls (session-only; kept on single-track loop, reset on track switch) */}
+          {/* Collapsible Floating Lyric Timing Offset Controls (collapsed on the right by default) */}
           {lyricsIsTimed && lyricsLines.length > 0 && (
             <div className="absolute right-2 sm:right-6 bottom-2.5 sm:bottom-5 z-20 inline-flex items-center gap-0.5 p-1 rounded-full bg-zinc-950/85 border border-white/12 shadow-lg shadow-black/40 text-xs">
-              <button
-                type="button"
-                onClick={() => adjustLyricOffset(-0.5)}
-                title="歌词延后 0.5 秒（当前歌词太快时点击）"
-                className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium"
-              >
-                -0.5s
-              </button>
-              <button
-                type="button"
-                onClick={resetLyricOffset}
-                disabled={lyricOffset === 0}
-                title={lyricOffset === 0 ? '歌词已同步' : '点击重置歌词进度偏移'}
-                className={`min-w-[48px] px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
-                  lyricOffset !== 0
-                    ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30 cursor-pointer'
-                    : 'text-zinc-400 cursor-default'
-                }`}
-              >
-                {offsetLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => adjustLyricOffset(0.5)}
-                title="歌词提前 0.5 秒（当前歌词太慢时点击）"
-                className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium"
-              >
-                +0.5s
-              </button>
+              {lyricOffsetOpen ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => adjustLyricOffset(-0.5)}
+                    title="歌词延后 0.5 秒（当前歌词太快时点击）"
+                    className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium cursor-pointer"
+                  >
+                    -0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetLyricOffset}
+                    disabled={lyricOffset === 0}
+                    title={lyricOffset === 0 ? '歌词已同步' : '点击重置歌词进度偏移'}
+                    className={`min-w-[48px] px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
+                      lyricOffset !== 0
+                        ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30 cursor-pointer'
+                        : 'text-zinc-400 cursor-default'
+                    }`}
+                  >
+                    {offsetLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustLyricOffset(0.5)}
+                    title="歌词提前 0.5 秒（当前歌词太慢时点击）"
+                    className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium cursor-pointer"
+                  >
+                    +0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLyricOffsetOpen(false)}
+                    title="收起歌词时间调整"
+                    aria-label="收起歌词时间调整"
+                    className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/12 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLyricOffsetOpen(true)}
+                  title="展开调整歌词时间偏移"
+                  className={`px-2.5 py-1 rounded-full tabular-nums font-medium active:scale-95 transition-all cursor-pointer ${
+                    lyricOffset !== 0
+                      ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/12'
+                  }`}
+                >
+                  {lyricOffset !== 0 ? offsetLabel : '±0.5s'}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1039,7 +1146,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
 
       {/* Persistent Mobile Bottom Controls Dock */}
       <div className="relative z-10 lg:hidden shrink-0 px-5 pt-2.5 pb-5 safe-bottom border-t border-white/[0.08] bg-black/60">
-        {controlsBlock}
+        {renderControlsBlock(1)}
       </div>
     </div>
   );

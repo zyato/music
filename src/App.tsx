@@ -466,7 +466,7 @@ const MainShell: React.FC = () => {
       <header
         className={`sticky top-0 z-20 border-b transition-colors duration-200 safe-top ${
           headerScrolled
-            ? 'border-white/[0.06] bg-[#07070a]/75 backdrop-blur-md'
+            ? 'border-white/[0.06] bg-[#07070a]/92'
             : 'border-transparent bg-transparent'
         }`}
       >
@@ -1173,10 +1173,12 @@ const MainShell: React.FC = () => {
       </main>
 
       <DownloadsToast />
-      <PlayerBar
-        onOpenNowPlaying={() => setNowPlayingOpen(true)}
-        onToggleQueue={() => setQueueOpen((v) => !v)}
-      />
+      {!nowPlayingOpen && (
+        <PlayerBar
+          onOpenNowPlaying={() => setNowPlayingOpen(true)}
+          onToggleQueue={() => setQueueOpen((v) => !v)}
+        />
+      )}
       <NowPlayingView open={nowPlayingOpen} onClose={() => setNowPlayingOpen(false)} />
       <QueueDrawer open={queueOpen} onClose={() => setQueueOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

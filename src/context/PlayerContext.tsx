@@ -27,7 +27,6 @@ interface PlayerContextValue {
   isPlaying: boolean;
   isLoadingTrack: boolean;
   trackError: string | null;
-  currentTime: number;
   getPreciseTime: () => number;
   duration: number;
   volume: number;
@@ -62,7 +61,13 @@ interface PlayerContextValue {
   dismissDownload: (songKey: string) => void;
 }
 
+interface PlayerTimeValue {
+  currentTime: number;
+  duration: number;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlayerTimeContext = createContext<PlayerTimeValue | null>(null);
 
 function loadSavedQueue(): Song[] {
   if (typeof window === 'undefined') return [];
@@ -538,56 +543,115 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const downloads = useMemo(() => Object.values(downloadsMap), [downloadsMap]);
 
-  const value: PlayerContextValue = {
-    config,
-    updateConfig,
-    queue,
-    currentIndex,
-    currentSong,
-    grantedQuality,
-    isPlaying,
-    isLoadingTrack,
-    trackError,
-    currentTime,
-    getPreciseTime,
-    duration,
-    volume,
-    muted,
-    playMode,
-    lyricsRaw,
-    lyricsLines: parsedLyrics.lines,
-    lyricsIsTimed: parsedLyrics.isTimed,
-    lyricsIsWordTimed: parsedLyrics.isWordTimed,
-    lyricsPrecision,
-    isLyricsLoading,
-    lyricOffset,
-    adjustLyricOffset,
-    resetLyricOffset,
-    downloads,
-    downloadPromptSong,
-    playSong,
-    playQueue,
-    addToQueue,
-    removeFromQueue,
-    clearQueue,
-    togglePlay,
-    seek,
-    next,
-    prev,
-    setVolume,
-    toggleMute,
-    cyclePlayMode,
-    changeQuality,
-    startDownload,
-    closeDownloadPrompt,
-    dismissDownload,
-  };
+  const value: PlayerContextValue = useMemo(
+    () => ({
+      config,
+      updateConfig,
+      queue,
+      currentIndex,
+      currentSong,
+      grantedQuality,
+      isPlaying,
+      isLoadingTrack,
+      trackError,
+      getPreciseTime,
+      duration,
+      volume,
+      muted,
+      playMode,
+      lyricsRaw,
+      lyricsLines: parsedLyrics.lines,
+      lyricsIsTimed: parsedLyrics.isTimed,
+      lyricsIsWordTimed: parsedLyrics.isWordTimed,
+      lyricsPrecision,
+      isLyricsLoading,
+      lyricOffset,
+      adjustLyricOffset,
+      resetLyricOffset,
+      downloads,
+      downloadPromptSong,
+      playSong,
+      playQueue,
+      addToQueue,
+      removeFromQueue,
+      clearQueue,
+      togglePlay,
+      seek,
+      next,
+      prev,
+      setVolume,
+      toggleMute,
+      cyclePlayMode,
+      changeQuality,
+      startDownload,
+      closeDownloadPrompt,
+      dismissDownload,
+    }),
+    [
+      config,
+      updateConfig,
+      queue,
+      currentIndex,
+      currentSong,
+      grantedQuality,
+      isPlaying,
+      isLoadingTrack,
+      trackError,
+      getPreciseTime,
+      duration,
+      volume,
+      muted,
+      playMode,
+      lyricsRaw,
+      parsedLyrics.lines,
+      parsedLyrics.isTimed,
+      parsedLyrics.isWordTimed,
+      lyricsPrecision,
+      isLyricsLoading,
+      lyricOffset,
+      adjustLyricOffset,
+      resetLyricOffset,
+      downloads,
+      downloadPromptSong,
+      playSong,
+      playQueue,
+      addToQueue,
+      removeFromQueue,
+      clearQueue,
+      togglePlay,
+      seek,
+      next,
+      prev,
+      setVolume,
+      toggleMute,
+      cyclePlayMode,
+      changeQuality,
+      startDownload,
+      closeDownloadPrompt,
+      dismissDownload,
+    ]
+  );
 
-  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+  const timeValue: PlayerTimeValue = useMemo(
+    () => ({ currentTime, duration }),
+    [currentTime, duration]
+  );
+
+  return (
+    <PlayerContext.Provider value={value}>
+      <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
+    </PlayerContext.Provider>
+  );
 };
 
 export function usePlayer(): PlayerContextValue {
   const ctx = useContext(PlayerContext);
   if (!ctx) throw new Error('usePlayer must be used within PlayerProvider');
+  return ctx;
+}
+
+export function usePlayerTime(): PlayerTimeValue {
+  const ctx = useContext(PlayerTimeContext);
+  if (!ctx) throw new Error('usePlayerTime must be used within PlayerProvider');
   return ctx;
 }

@@ -17,7 +17,7 @@ import {
   Mic2,
 } from 'lucide-react';
 import { QUALITY_OPTIONS, getQualityLabel } from '../config/appConfig';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayer, usePlayerTime } from '../context/PlayerContext';
 import type { QualityLevel } from '../types/music';
 import { formatTime } from '../utils/format';
 import { findActiveLyricIndex } from '../utils/lrcParser';
@@ -38,8 +38,6 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
     grantedQuality,
     isPlaying,
     isLoadingTrack,
-    currentTime,
-    duration,
     volume,
     muted,
     playMode,
@@ -56,6 +54,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
     changeQuality,
     startDownload,
   } = usePlayer();
+  const { currentTime, duration } = usePlayerTime();
 
   const lite = config.reducedMotion;
   const effectiveDuration = duration || currentSong?.duration || 0;
@@ -99,7 +98,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
           </div>
         )}
 
-        <div className="sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden safe-bottom">
+        <div className="sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/95 shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden safe-bottom">
         {/* Interactive glowing progress track across top edge */}
         <div className="relative h-1 w-full bg-white/[0.08] group">
           <div

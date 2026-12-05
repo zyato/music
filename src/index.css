@@ -330,6 +330,96 @@
   animation: track-stage-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* --- Zero-Canvas GPU-Composited Stardust Parallax Groups (36 stars in only 3 compositor layers) --- */
+@keyframes stardust-layer-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 60px, 0);
+  }
+  18% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.55;
+    transform: translate3d(14px, -25px, 0);
+  }
+  82% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-8px, -110px, 0);
+  }
+}
+
+@keyframes stardust-layer-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 65px, 0);
+  }
+  18% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.45;
+    transform: translate3d(-16px, -20px, 0);
+  }
+  82% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10px, -105px, 0);
+  }
+}
+
+@keyframes stardust-layer-c {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 55px, 0);
+  }
+  20% {
+    opacity: 0.8;
+  }
+  55% {
+    opacity: 0.95;
+    transform: translate3d(10px, -30px, 0);
+  }
+  82% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-12px, -100px, 0);
+  }
+}
+
+.stardust-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.stardust-layer-a {
+  animation-name: stardust-layer-a;
+  animation-duration: 18s;
+  animation-delay: -2s;
+}
+
+.stardust-layer-b {
+  animation-name: stardust-layer-b;
+  animation-duration: 23s;
+  animation-delay: -9s;
+}
+
+.stardust-layer-c {
+  animation-name: stardust-layer-c;
+  animation-duration: 28s;
+  animation-delay: -17s;
+}
+
 .aurora-orb-warm {
   background: radial-gradient(
     circle at center,
