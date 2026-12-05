@@ -30,6 +30,7 @@ import {
 import { CoverImage } from './components/CoverImage';
 import { DownloadQualityModal } from './components/DownloadQualityModal';
 import { DownloadsToast } from './components/DownloadsToast';
+import { AmbientParticlesCanvas } from './components/DynamicStageCanvas';
 import { NowPlayingView } from './components/NowPlayingView';
 import { PlayerBar } from './components/PlayerBar';
 import { ProviderPicker } from './components/ProviderPicker';
@@ -454,6 +455,13 @@ const MainShell: React.FC = () => {
         lite ? 'bg-[#07070a] perf-lite' : 'aurora-bg'
       }`}
     >
+      {/* Fixed Home Stardust Backdrop (auto-unmounts when NowPlayingView opens or in lite mode) */}
+      {!lite && !nowPlayingOpen && (
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+          <AmbientParticlesCanvas active={!lite && !nowPlayingOpen} isPlaying={isPlaying} />
+        </div>
+      )}
+
       {/* Minimal Glass Navbar (transparent at top so aurora backdrop stays seamless) */}
       <header
         className={`sticky top-0 z-20 border-b transition-colors duration-200 safe-top ${
