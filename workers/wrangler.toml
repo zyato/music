@@ -1,15 +1,15 @@
 name = "music-cors-proxy"
 main = "cors-proxy.js"
 compatibility_date = "2026-01-01"
+workers_dev = false
+
+routes = [
+  { pattern = "music-api.yato.top", custom_domain = true }
+]
 
 # 在 Cloudflare 后台 Settings -> Variables and Secrets 中配置以下变量/密钥（不写入公开仓库）：
-# - ALLOWED_ORIGINS   (Text)   : https://music.yato.top
-# - UPSTREAM_GATEWAY  (Secret) : 上游网关完整 URL
-# - UPSTREAM_SIGN_KEY (Secret) : 上游签名密钥
-# - UPSTREAM_XOR_KEY  (Secret) : 上游异或密钥
-#
-# 绑定自定义域名后在后台关闭 *.workers.dev 路由，或取消下方注释：
-# workers_dev = false
-# routes = [
-#   { pattern = "music-api.yato.top", custom_domain = true }
-# ]
+# - ALLOWED_ORIGINS        (Text)   : https://music.yato.top
+# - UPSTREAM_GATEWAY       (Secret) : 上游网关完整 URL
+# - UPSTREAM_SIGN_KEY      (Secret) : 上游签名密钥
+# - UPSTREAM_XOR_KEY       (Secret) : 上游异或密钥
+# - BRIDGE_UPSTREAM_ORIGIN (Secret) : 扩展音源上游根地址（可选 BRIDGE_API_ORIGIN / BRIDGE_UPSTREAM_VERSION）
