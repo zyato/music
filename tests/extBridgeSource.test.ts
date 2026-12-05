@@ -5,6 +5,7 @@ import {
   extCustomMd5,
   extUrlEncode,
   getExtUpstreamSource,
+  isExtCnProvider,
   isExtProvider,
   mapExtBitrateToQuality,
   mapQualityToExtBitrates,
@@ -22,21 +23,27 @@ import {
 import { getProviderMeta } from '../src/utils/format';
 
 describe('Extended bridge source adapter & helpers', () => {
-  it('partitions 5 active and 9 inactive extended providers and routes joox/bilibili to api subdomain', () => {
-    expect(EXT_ACTIVE_PROVIDERS.length).toBe(5);
+  it('partitions 7 active and 9 inactive extended providers and routes domestic/api origins', () => {
+    expect(EXT_ACTIVE_PROVIDERS.length).toBe(7);
     expect(EXT_INACTIVE_PROVIDERS.length).toBe(9);
-    expect(EXT_PROVIDERS.length).toBe(14);
+    expect(EXT_PROVIDERS.length).toBe(16);
     for (const p of EXT_PROVIDERS) {
       expect(isExtProvider(p.id)).toBe(true);
-      expect(getExtUpstreamSource(p.id)).toBe(p.id.slice(4));
+      const expectedUpstream = p.id.startsWith('ext_cn_') ? p.id.slice(7) : p.id.slice(4);
+      expect(getExtUpstreamSource(p.id)).toBe(expectedUpstream);
       expect(ALL_PROVIDERS.some((all) => all.id === p.id)).toBe(true);
       expect(getProviderMeta(p.id).label).not.toBe(p.id);
     }
     expect(isExtProvider('kuwo')).toBe(false);
     expect(isExtProvider('netease')).toBe(false);
+    expect(isExtCnProvider('ext_cn_netease')).toBe(true);
+    expect(isExtCnProvider('ext_cn_embeat')).toBe(true);
+    expect(isExtCnProvider('ext_netease')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_joox')).toBe(true);
     expect(shouldUseExtApiSubdomain('ext_bilibili')).toBe(true);
     expect(shouldUseExtApiSubdomain('ext_netease')).toBe(false);
+    expect(shouldUseExtApiSubdomain('ext_cn_netease')).toBe(false);
+    expect(shouldUseExtApiSubdomain('ext_cn_embeat')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_ytmusic')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_embeat')).toBe(false);
   });
@@ -57,6 +64,8 @@ describe('Extended bridge source adapter & helpers', () => {
     expect(getSupportedQualitiesForSource('sou')).toEqual([1, 2]);
     expect(clampQualityForSource('kuwo', 3)).toBe(2);
 
+    expect(getSupportedQualitiesForSource('ext_cn_netease')).toEqual([1, 2, 3]);
+    expect(getSupportedQualitiesForSource('ext_cn_embeat')).toEqual([1, 2]);
     expect(getSupportedQualitiesForSource('ext_netease')).toEqual([1, 2, 3]);
     expect(getSupportedQualitiesForSource('ext_joox')).toEqual([1, 2, 3]);
     expect(clampQualityForSource('ext_joox', 3)).toBe(3);

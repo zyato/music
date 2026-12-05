@@ -5,7 +5,9 @@ import { getBridgeConfigEndpoint, upgradeToHttps } from './transport';
 export interface ExtBridgeRuntimeConfig {
   origin: string;
   apiOrigin: string;
+  cnOrigin: string;
   hostname: string;
+  cnHostname: string;
   version: string;
 }
 
@@ -15,20 +17,26 @@ const API_SUBDOMAIN_SOURCES = new Set(['joox', 'bilibili']);
 const picUrlCache = new Map<string, string>();
 let runtimeConfigCache: ExtBridgeRuntimeConfig | null = null;
 let runtimeConfigPromise: Promise<ExtBridgeRuntimeConfig> | null = null;
-let serverTimeOffsetMs: number | null = null;
-let serverTimeSyncedAt = 0;
+const serverTimeOffsetByOrigin = new Map<string, { offsetMs: number; syncedAt: number }>();
 
 export function isExtProvider(provider: string): provider is ExtProviderId {
   return typeof provider === 'string' && provider.toLowerCase().startsWith('ext_');
 }
 
-export function getExtUpstreamSource(provider: string): string {
-  const lower = (provider || '').trim().toLowerCase();
-  return lower.startsWith('ext_') ? lower.slice(4) : lower;
+export function isExtCnProvider(provider: string): boolean {
+  return typeof provider === 'string' && provider.toLowerCase().startsWith('ext_cn_');
 }
 
-export function shouldUseExtApiSubdomain(source: string): boolean {
-  return API_SUBDOMAIN_SOURCES.has(getExtUpstreamSource(source));
+export function getExtUpstreamSource(provider: string): string {
+  const lower = (provider || '').trim().toLowerCase();
+  if (lower.startsWith('ext_cn_')) return lower.slice(7);
+  if (lower.startsWith('ext_')) return lower.slice(4);
+  return lower;
+}
+
+export function shouldUseExtApiSubdomain(provider: string): boolean {
+  if (isExtCnProvider(provider)) return false;
+  return API_SUBDOMAIN_SOURCES.has(getExtUpstreamSource(provider));
 }
 
 export function mapQualityToExtBitrates(quality: number): number[] {
@@ -240,9 +248,14 @@ export async function loadExtBridgeConfig(signal?: AbortSignal): Promise<ExtBrid
     if (!resp.ok) {
       throw new Error(`扩展音源配置加载失败 (HTTP ${resp.status})`);
     }
-    let parsed: { origin?: string; apiOrigin?: string; version?: string };
+    let parsed: { origin?: string; apiOrigin?: string; cnOrigin?: string; version?: string };
     try {
-      parsed = JSON.parse(raw) as { origin?: string; apiOrigin?: string; version?: string };
+      parsed = JSON.parse(raw) as {
+        origin?: string;
+        apiOrigin?: string;
+        cnOrigin?: string;
+        version?: string;
+      };
     } catch {
       throw new Error('扩展音源配置返回格式异常');
     }
@@ -251,9 +264,18 @@ export async function loadExtBridgeConfig(signal?: AbortSignal): Promise<ExtBrid
       throw new Error('扩展音源网关尚未配置 BRIDGE_UPSTREAM_ORIGIN');
     }
     const apiOrigin = (parsed.apiOrigin || '').trim().replace(/\/+$/, '') || origin;
+    const cnOrigin = (parsed.cnOrigin || '').trim().replace(/\/+$/, '');
     const hostname = new URL(origin).hostname;
+    const cnHostname = cnOrigin ? new URL(cnOrigin).hostname : '';
     const version = (parsed.version || DEFAULT_PROTOCOL_VERSION).trim() || DEFAULT_PROTOCOL_VERSION;
-    const cfg: ExtBridgeRuntimeConfig = { origin, apiOrigin, hostname, version };
+    const cfg: ExtBridgeRuntimeConfig = {
+      origin,
+      apiOrigin,
+      cnOrigin,
+      hostname,
+      cnHostname,
+      version,
+    };
     runtimeConfigCache = cfg;
     return cfg;
   })();
@@ -270,29 +292,54 @@ export async function openExtVerifyPage(): Promise<void> {
   window.open(`${cfg.origin}/`, '_blank', 'noopener,noreferrer');
 }
 
-async function getExtServerTimestampSec(
+function resolveTargetHost(
   runtimeCfg: ExtBridgeRuntimeConfig,
+  provider: string
+): { baseOrigin: string; hostname: string; useApiSubdomain: boolean } {
+  if (isExtCnProvider(provider)) {
+    if (!runtimeCfg.cnOrigin || !runtimeCfg.cnHostname) {
+      throw new Error('国内扩展音源尚未配置 BRIDGE_CN_ORIGIN');
+    }
+    return {
+      baseOrigin: runtimeCfg.cnOrigin,
+      hostname: runtimeCfg.cnHostname,
+      useApiSubdomain: false,
+    };
+  }
+  const useApiSubdomain = shouldUseExtApiSubdomain(provider);
+  return {
+    baseOrigin: useApiSubdomain ? runtimeCfg.apiOrigin : runtimeCfg.origin,
+    hostname: runtimeCfg.hostname,
+    useApiSubdomain,
+  };
+}
+
+async function getExtServerTimestampSec(
+  baseOrigin: string,
   signal?: AbortSignal
 ): Promise<number> {
   const now = Date.now();
-  if (serverTimeOffsetMs !== null && now - serverTimeSyncedAt < 5 * 60 * 1000) {
-    return Math.floor((now + serverTimeOffsetMs) / 1000);
+  const cached = serverTimeOffsetByOrigin.get(baseOrigin);
+  if (cached && now - cached.syncedAt < 5 * 60 * 1000) {
+    return Math.floor((now + cached.offsetMs) / 1000);
   }
 
   try {
-    const raw = await bridgeFetchText(`${runtimeCfg.origin}/time`, {
+    const raw = await bridgeFetchText(`${baseOrigin}/time`, {
       headers: {
         Accept: '*/*',
-        Referer: `${runtimeCfg.origin}/`,
+        Referer: `${baseOrigin}/`,
       },
       timeoutMs: 5000,
       signal,
-      verifyUrl: `${runtimeCfg.origin}/`,
+      verifyUrl: `${baseOrigin}/`,
     });
     const parsed = Number(raw.trim());
     if (Number.isFinite(parsed) && parsed > 1_000_000_000) {
-      serverTimeOffsetMs = parsed * 1000 - Date.now();
-      serverTimeSyncedAt = Date.now();
+      serverTimeOffsetByOrigin.set(baseOrigin, {
+        offsetMs: parsed * 1000 - Date.now(),
+        syncedAt: Date.now(),
+      });
       return Math.floor(parsed);
     }
   } catch (err) {
@@ -309,26 +356,25 @@ async function getExtServerTimestampSec(
 }
 
 async function fetchExtApi(
-  runtimeCfg: ExtBridgeRuntimeConfig,
+  baseOrigin: string,
   queryString: string,
   useApiSubdomain: boolean,
   signal?: AbortSignal
 ): Promise<string> {
-  const baseOrigin = useApiSubdomain ? runtimeCfg.apiOrigin : runtimeCfg.origin;
   const url = `${baseOrigin}/api.php?${queryString}`;
   const headers: Record<string, string> = {
     Accept: 'application/json, text/javascript, */*; q=0.01',
   };
   if (!useApiSubdomain) {
-    headers.Referer = `${runtimeCfg.origin}/`;
+    headers.Referer = `${baseOrigin}/`;
     headers['X-Requested-With'] = 'XMLHttpRequest';
   }
   return bridgeFetchText(url, {
     headers,
     signal,
     verifyUrl: useApiSubdomain
-      ? `${runtimeCfg.apiOrigin}/api.php?types=search&source=netease&name=%E6%99%B4%E5%A4%A9&count=1&pages=1`
-      : `${runtimeCfg.origin}/`,
+      ? `${baseOrigin}/api.php?types=search&source=netease&name=%E6%99%B4%E5%A4%A9&count=1&pages=1`
+      : `${baseOrigin}/`,
   });
 }
 
@@ -399,7 +445,7 @@ export async function searchExtSongs(
 ): Promise<Song[]> {
   const runtimeCfg = await loadExtBridgeConfig(signal);
   const source = getExtUpstreamSource(provider);
-  const useApiSubdomain = shouldUseExtApiSubdomain(source);
+  const { baseOrigin, hostname, useApiSubdomain } = resolveTargetHost(runtimeCfg, provider);
   const encodedName = extUrlEncode(keyword.trim());
 
   let qs: string;
@@ -408,8 +454,8 @@ export async function searchExtSongs(
       source
     )}&pages=${Math.max(1, page)}&name=${encodedName}`;
   } else {
-    const tsSec = await getExtServerTimestampSec(runtimeCfg, signal);
-    const sig = computeExtSignature(encodedName, tsSec, runtimeCfg.version, runtimeCfg.hostname);
+    const tsSec = await getExtServerTimestampSec(baseOrigin, signal);
+    const sig = computeExtSignature(encodedName, tsSec, runtimeCfg.version, hostname);
     qs = `types=search&count=${cfg.searchLimit}&source=${encodeURIComponent(
       source
     )}&pages=${Math.max(1, page)}&name=${encodedName}&s=${sig}`;
@@ -417,7 +463,7 @@ export async function searchExtSongs(
 
   let text: string;
   try {
-    text = await fetchExtApi(runtimeCfg, qs, useApiSubdomain, signal);
+    text = await fetchExtApi(baseOrigin, qs, useApiSubdomain, signal);
   } catch (err) {
     if (err instanceof Error && err.message.includes('is not supported')) {
       throw new Error(`扩展音源暂不支持「${source}」，请切换其他音源`);
@@ -451,7 +497,7 @@ export async function getExtPlayUrl(
 ): Promise<PlayUrlResult> {
   const runtimeCfg = await loadExtBridgeConfig(signal);
   const extSource = song.extSource || getExtUpstreamSource(song.source);
-  const useApiSubdomain = shouldUseExtApiSubdomain(extSource);
+  const { baseOrigin, hostname, useApiSubdomain } = resolveTargetHost(runtimeCfg, song.source);
   const trackId = song.sourceId || song.id;
   if (!trackId) {
     throw new Error('扩展曲目缺少有效 ID');
@@ -460,8 +506,8 @@ export async function getExtPlayUrl(
   const encodedId = extUrlEncode(trackId);
   let sigSuffix = '';
   if (!useApiSubdomain) {
-    const tsSec = await getExtServerTimestampSec(runtimeCfg, signal);
-    const sig = computeExtSignature(encodedId, tsSec, runtimeCfg.version, runtimeCfg.hostname);
+    const tsSec = await getExtServerTimestampSec(baseOrigin, signal);
+    const sig = computeExtSignature(encodedId, tsSec, runtimeCfg.version, hostname);
     sigSuffix = `&s=${sig}`;
   }
   const bitrates = mapQualityToExtBitrates(quality);
@@ -473,7 +519,7 @@ export async function getExtPlayUrl(
     )}&br=${br}${sigSuffix}`;
 
     try {
-      const text = await fetchExtApi(runtimeCfg, qs, useApiSubdomain, signal);
+      const text = await fetchExtApi(baseOrigin, qs, useApiSubdomain, signal);
       const parsed = parseExtJson<{ url?: string; br?: number | string; size?: number | string }>(
         text
       );
@@ -528,19 +574,19 @@ export async function getExtPicUrl(
   if (cached) return cached;
 
   const runtimeCfg = await loadExtBridgeConfig(signal);
-  const useApiSubdomain = shouldUseExtApiSubdomain(extSource);
+  const { baseOrigin, hostname, useApiSubdomain } = resolveTargetHost(runtimeCfg, song.source);
   const encodedPicId = extUrlEncode(song.picId);
   let sigSuffix = '';
   if (!useApiSubdomain) {
-    const tsSec = await getExtServerTimestampSec(runtimeCfg, signal);
-    const sig = computeExtSignature(encodedPicId, tsSec, runtimeCfg.version, runtimeCfg.hostname);
+    const tsSec = await getExtServerTimestampSec(baseOrigin, signal);
+    const sig = computeExtSignature(encodedPicId, tsSec, runtimeCfg.version, hostname);
     sigSuffix = `&s=${sig}`;
   }
   const qs = `types=pic&id=${encodedPicId}&source=${encodeURIComponent(
     extSource
   )}&size=${size}${sigSuffix}`;
 
-  const text = await fetchExtApi(runtimeCfg, qs, useApiSubdomain, signal);
+  const text = await fetchExtApi(baseOrigin, qs, useApiSubdomain, signal);
   const parsed = parseExtJson<{ url?: string }>(text);
   const picUrl = typeof parsed.url === 'string' ? upgradeToHttps(parsed.url.trim()) : '';
   if (picUrl) {
@@ -555,19 +601,19 @@ export async function getExtLyric(song: Song, signal?: AbortSignal): Promise<str
   const extSource = song.extSource || getExtUpstreamSource(song.source);
 
   const runtimeCfg = await loadExtBridgeConfig(signal);
-  const useApiSubdomain = shouldUseExtApiSubdomain(extSource);
+  const { baseOrigin, hostname, useApiSubdomain } = resolveTargetHost(runtimeCfg, song.source);
   const encodedLyricId = extUrlEncode(lyricId);
   let sigSuffix = '';
   if (!useApiSubdomain) {
-    const tsSec = await getExtServerTimestampSec(runtimeCfg, signal);
-    const sig = computeExtSignature(encodedLyricId, tsSec, runtimeCfg.version, runtimeCfg.hostname);
+    const tsSec = await getExtServerTimestampSec(baseOrigin, signal);
+    const sig = computeExtSignature(encodedLyricId, tsSec, runtimeCfg.version, hostname);
     sigSuffix = `&s=${sig}`;
   }
   const qs = `types=lyric&id=${encodedLyricId}&source=${encodeURIComponent(
     extSource
   )}${sigSuffix}`;
 
-  const text = await fetchExtApi(runtimeCfg, qs, useApiSubdomain, signal);
+  const text = await fetchExtApi(baseOrigin, qs, useApiSubdomain, signal);
   const parsed = parseExtJson<{ lyric?: string; tlyric?: string }>(text);
   const main = typeof parsed.lyric === 'string' ? parsed.lyric.trim() : '';
   if (main) return main;

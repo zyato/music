@@ -14,7 +14,9 @@ export type ExtProviderId =
   | 'ext_ytmusic'
   | 'ext_deezer'
   | 'ext_bilibili'
-  | 'ext_embeat';
+  | 'ext_embeat'
+  | 'ext_cn_netease'
+  | 'ext_cn_embeat';
 
 export type ProviderId = BuiltinProviderId | ExtProviderId;
 

@@ -231,6 +231,7 @@ async function bridgeConfigAdapter(request, env, origin) {
   const bridgeApiOrigin =
     (env.BRIDGE_API_ORIGIN || '').trim().replace(/\/+$/, '') ||
     (bridgeOrigin ? deriveApiOrigin(bridgeOrigin) : '');
+  const bridgeCnOrigin = (env.BRIDGE_CN_ORIGIN || '').trim().replace(/\/+$/, '');
   const bridgeVersion = (env.BRIDGE_UPSTREAM_VERSION || '2026.11.22').trim();
   if (!bridgeOrigin) {
     return new Response(
@@ -244,6 +245,7 @@ async function bridgeConfigAdapter(request, env, origin) {
     JSON.stringify({
       origin: bridgeOrigin,
       apiOrigin: bridgeApiOrigin,
+      cnOrigin: bridgeCnOrigin,
       version: bridgeVersion,
     }),
     {

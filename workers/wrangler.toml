@@ -14,4 +14,4 @@ routes = [
 # - UPSTREAM_GATEWAY       (Secret) : 上游网关完整 URL
 # - UPSTREAM_SIGN_KEY      (Secret) : 上游签名密钥
 # - UPSTREAM_XOR_KEY       (Secret) : 上游异或密钥
-# - BRIDGE_UPSTREAM_ORIGIN (Secret) : 扩展音源上游根地址（可选 BRIDGE_API_ORIGIN / BRIDGE_UPSTREAM_VERSION）
+# - BRIDGE_UPSTREAM_ORIGIN (Secret) : 扩展音源上游根地址（可选 BRIDGE_API_ORIGIN / BRIDGE_CN_ORIGIN / BRIDGE_UPSTREAM_VERSION）

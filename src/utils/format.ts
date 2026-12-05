@@ -40,6 +40,16 @@ export function getProviderMeta(source: string): { label: string; badgeClass: st
         label: 'QQ 音乐',
         badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
       };
+    case 'ext_cn_netease':
+      return {
+        label: '网易云 (国内拓展)',
+        badgeClass: 'bg-rose-500/15 text-rose-200 border-rose-500/35',
+      };
+    case 'ext_cn_embeat':
+      return {
+        label: 'Embeat (国内拓展)',
+        badgeClass: 'bg-teal-500/15 text-teal-200 border-teal-500/35',
+      };
     case 'ext_netease':
       return {
         label: '网易云 (扩展)',

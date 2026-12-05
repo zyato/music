@@ -18,6 +18,8 @@ export const BUILTIN_PROVIDERS: ProviderOption[] = [
 ];
 
 export const EXT_ACTIVE_PROVIDERS: ProviderOption[] = [
+  { id: 'ext_cn_netease', label: '网易云 (国内拓展)', desc: '国内扩展音源 · 网易云音乐（免翻墙）', group: 'bridge' },
+  { id: 'ext_cn_embeat', label: 'Embeat (国内拓展)', desc: '国内扩展音源 · Embeat（免翻墙）', group: 'bridge' },
   { id: 'ext_netease', label: '网易云 (扩展)', desc: '扩展音源 · 网易云音乐', group: 'bridge' },
   { id: 'ext_joox', label: 'JOOX', desc: '扩展音源 · JOOX', group: 'bridge' },
   { id: 'ext_ytmusic', label: 'YouTube Music', desc: '扩展音源 · YouTube Music', group: 'bridge' },
@@ -114,6 +116,7 @@ export function saveConfig(cfg: AppConfig): void {
 }
 
 const EXT_LOSSLESS_SOURCES = new Set([
+  'ext_cn_netease',
   'ext_netease',
   'ext_joox',
   'ext_tencent',
