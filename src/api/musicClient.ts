@@ -1,4 +1,15 @@
-import type { AppConfig, Artist, PlayUrlResult, Playlist, ProviderId, Song } from '../types/music';
+import type {
+  AppConfig,
+  Artist,
+  PlayUrlResult,
+  Playlist,
+  ProviderId,
+  ProviderSearchColumn,
+  Song,
+} from '../types/music';
+import { clampQualityForSource } from '../config/appConfig';
+import { BridgeChallengeError, BridgeNotInstalledError } from './bridgeClient';
+import { getExtPlayUrl, isExtProvider, searchExtSongs } from './extBridgeSource';
 import { getRpcEndpoint, upgradeToHttps } from './transport';
 
 function anyToString(v: unknown): string {
@@ -140,14 +151,22 @@ export async function searchSongs(
   providers: ProviderId[],
   page = 1,
   signal?: AbortSignal
-): Promise<{ songs: Song[]; warnings: string[] }> {
+): Promise<{ songs: Song[]; byProvider: ProviderSearchColumn[]; warnings: string[] }> {
   const trimmed = keyword.trim();
-  if (!trimmed) return { songs: [], warnings: [] };
+  if (!trimmed) return { songs: [], byProvider: [], warnings: [] };
   const targetProviders = providers.length > 0 ? providers : cfg.defaultProviders;
 
   const settled = await Promise.all(
     targetProviders.map(async (provider) => {
       try {
+        if (isExtProvider(provider)) {
+          const extSongs = await searchExtSongs(cfg, trimmed, provider, page, signal);
+          return {
+            provider,
+            songs: deduplicateSongs(extSongs),
+            error: null as Error | null,
+          };
+        }
         const res = await requestGatewayEvent<{ musicList?: Record<string, unknown>[] }>(
           cfg,
           'Search',
@@ -161,32 +180,49 @@ export async function searchSongs(
           signal
         );
         const list = Array.isArray(res.musicList) ? res.musicList : [];
-        const sliced = list.slice(0, cfg.searchLimit).map((item) => normalizeSong(item, provider));
-        return { songs: sliced, error: null as Error | null };
+        const sliced = deduplicateSongs(
+          list.slice(0, cfg.searchLimit).map((item) => normalizeSong(item, provider))
+        );
+        return { provider, songs: sliced, error: null as Error | null };
       } catch (err) {
-        return { songs: [] as Song[], error: err instanceof Error ? err : new Error(String(err)) };
+        return {
+          provider,
+          songs: [] as Song[],
+          error: err instanceof Error ? err : new Error(String(err)),
+        };
       }
     })
   );
 
   const all: Song[] = [];
+  const byProvider: ProviderSearchColumn[] = [];
   const warnings: string[] = [];
 
   for (let i = 0; i < settled.length; i++) {
     const r = settled[i];
     if (r.error) {
       if (r.error.name === 'AbortError') throw r.error;
-      warnings.push(`${targetProviders[i]}: ${r.error.message}`);
+      const challengeUrl =
+        r.error instanceof BridgeChallengeError ? r.error.verifyUrl : undefined;
+      const bridgeMissing = r.error instanceof BridgeNotInstalledError;
+      byProvider.push({
+        provider: r.provider,
+        songs: [],
+        error: r.error.message,
+        challengeUrl,
+        bridgeMissing,
+      });
+      warnings.push(`${r.provider}: ${r.error.message}`);
     } else {
+      byProvider.push({
+        provider: r.provider,
+        songs: r.songs,
+      });
       all.push(...r.songs);
     }
   }
 
-  if (all.length === 0 && warnings.length > 0) {
-    throw new Error(`全部音源搜索失败: ${warnings.join('; ')}`);
-  }
-
-  return { songs: deduplicateSongs(all), warnings };
+  return { songs: deduplicateSongs(all), byProvider, warnings };
 }
 
 export async function searchArtists(
@@ -395,6 +431,10 @@ export async function getPlayUrl(
   if (song.id.startsWith('local_')) {
     throw new Error(`本地曲目 ${song.id} 不包含远程播放直链`);
   }
+  const safeQuality = clampQualityForSource(song.source, quality);
+  if (isExtProvider(song.source)) {
+    return getExtPlayUrl(song, safeQuality, signal);
+  }
   const res = await requestGatewayEvent<Record<string, unknown>>(
     cfg,
     'GetPlayUrl',
@@ -406,7 +446,7 @@ export async function getPlayUrl(
       sourceId: song.sourceId,
       sourceType: song.sourceType,
       refresh_origin: false,
-      q: quality,
+      q: safeQuality,
     },
     signal
   );
@@ -416,7 +456,7 @@ export async function getPlayUrl(
     throw new Error('接口未返回有效的播放直链（该音源可能暂不可用）');
   }
 
-  const grantedQuality = anyToInt(res.quality) || anyToInt(res.qualityType) || quality;
+  const grantedQuality = anyToInt(res.quality) || anyToInt(res.qualityType) || safeQuality;
   const fileSize = anyToInt(res.fileSize);
 
   return {

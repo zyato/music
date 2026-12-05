@@ -5,7 +5,9 @@ import {
   detectImageMime,
   embedAudioTags,
 } from '../tagger';
+import { bridgeFetchBytes, getBridgeStatus } from './bridgeClient';
 import { enrichSong } from './enrich';
+import { isExtProvider } from './extBridgeSource';
 import { classifyLyricsType, extractCreditsFromLyrics, fetchLyrics } from './lyrics';
 import { upgradeToHttps } from './transport';
 import { getPlayUrl, songIdentityKey } from './musicClient';
@@ -28,13 +30,27 @@ export async function downloadCoverBytes(
   if (!safeUrl) return null;
   try {
     const resp = await fetch(safeUrl, { signal });
-    if (!resp.ok) return null;
-    const buf = new Uint8Array(await resp.arrayBuffer());
-    if (buf.length === 0 || buf.length > MAX_COVER_BYTES) return null;
-    return { data: buf, mime: detectImageMime(buf) };
+    if (resp.ok) {
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      if (buf.length > 0 && buf.length <= MAX_COVER_BYTES) {
+        return { data: buf, mime: detectImageMime(buf) };
+      }
+    }
   } catch {
-    return null;
+    // Fallback to bridge below if available
   }
+
+  if (getBridgeStatus().connected) {
+    try {
+      const { bytes } = await bridgeFetchBytes(safeUrl, { signal, timeoutMs: 15000 });
+      if (bytes.length > 0 && bytes.length <= MAX_COVER_BYTES) {
+        return { data: bytes, mime: detectImageMime(bytes) };
+      }
+    } catch {
+      // Ignore cover fetch failure
+    }
+  }
+  return null;
 }
 
 function triggerBrowserSave(bytes: Uint8Array, filename: string, mimeType: string): void {
@@ -115,45 +131,79 @@ export async function downloadSongWithTags(
       percent: 15,
     });
 
-    const audioResp = await fetch(playRes.url, { signal });
-    if (!audioResp.ok) {
-      throw new Error(`音频流下载失败: HTTP ${audioResp.status}`);
-    }
-    const contentType = audioResp.headers.get('content-type') || '';
-    const headerLen = Number.parseInt(audioResp.headers.get('content-length') || '0', 10);
-    const total = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : playRes.fileSize || 0;
-
+    let contentType = '';
+    let total = playRes.fileSize || 0;
     let audioBytes: Uint8Array;
-    if (audioResp.body && typeof audioResp.body.getReader === 'function') {
-      const reader = audioResp.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let loaded = 0;
-      let lastEmit = 0;
 
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          loaded += value.length;
-          const now = Date.now();
-          if (now - lastEmit >= 120) {
-            const pct = total > 0 ? Math.min(94, Math.round(15 + (loaded / total) * 79)) : 50;
-            emit({
-              stage: 'downloading',
-              songName: enriched.name || rawSong.name,
-              artist: enriched.artist || rawSong.artist,
-              loaded,
-              total,
-              percent: pct,
-            });
-            lastEmit = now;
+    const fetchViaBridge = async () => {
+      emit({
+        stage: 'downloading',
+        songName: enriched.name || rawSong.name,
+        artist: enriched.artist || rawSong.artist,
+        loaded: 0,
+        total,
+        percent: 45,
+      });
+      const res = await bridgeFetchBytes(playRes.url, { signal, timeoutMs: 60000 });
+      contentType = res.contentType;
+      total = res.bytes.length || total;
+      return res.bytes;
+    };
+
+    const preferBridge = isExtProvider(enriched.source) && getBridgeStatus().connected;
+    if (preferBridge) {
+      audioBytes = await fetchViaBridge();
+    } else {
+      try {
+        const audioResp = await fetch(playRes.url, { signal });
+        if (!audioResp.ok) {
+          throw new Error(`音频流下载失败: HTTP ${audioResp.status}`);
+        }
+        contentType = audioResp.headers.get('content-type') || '';
+        const headerLen = Number.parseInt(audioResp.headers.get('content-length') || '0', 10);
+        total = Number.isFinite(headerLen) && headerLen > 0 ? headerLen : playRes.fileSize || 0;
+
+        if (audioResp.body && typeof audioResp.body.getReader === 'function') {
+          const reader = audioResp.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let loaded = 0;
+          let lastEmit = 0;
+
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              loaded += value.length;
+              const now = Date.now();
+              if (now - lastEmit >= 120) {
+                const pct = total > 0 ? Math.min(94, Math.round(15 + (loaded / total) * 79)) : 50;
+                emit({
+                  stage: 'downloading',
+                  songName: enriched.name || rawSong.name,
+                  artist: enriched.artist || rawSong.artist,
+                  loaded,
+                  total,
+                  percent: pct,
+                });
+                lastEmit = now;
+              }
+            }
           }
+          audioBytes = concatUint8Arrays(chunks);
+        } else {
+          audioBytes = new Uint8Array(await audioResp.arrayBuffer());
+        }
+      } catch (directErr) {
+        if (directErr instanceof DOMException && directErr.name === 'AbortError') {
+          throw directErr;
+        }
+        if (getBridgeStatus().connected) {
+          audioBytes = await fetchViaBridge();
+        } else {
+          throw directErr;
         }
       }
-      audioBytes = concatUint8Arrays(chunks);
-    } else {
-      audioBytes = new Uint8Array(await audioResp.arrayBuffer());
     }
 
     if (audioBytes.length === 0) {

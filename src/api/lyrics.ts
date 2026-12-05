@@ -1,5 +1,6 @@
 import type { AppConfig, LyricPrecision, Song } from '../types/music';
 import { resolveOfficialSource } from './enrich';
+import { getExtLyric, isExtProvider } from './extBridgeSource';
 import { apiFetch } from './transport';
 import { getGatewayLyric } from './musicClient';
 
@@ -218,6 +219,19 @@ export async function fetchLyrics(
   song: Song,
   signal?: AbortSignal
 ): Promise<string> {
+  if (isExtProvider(song.source)) {
+    try {
+      const raw = await getExtLyric(song, signal);
+      if (raw.trim()) {
+        const best = selectBestLyrics([normalizeNeteaseJsonLines(raw)]);
+        if (best) return best;
+      }
+    } catch {
+      // Fallback to embedded song.lyrics if present
+    }
+    return song.lyrics.trim() ? selectBestLyrics([normalizeNeteaseJsonLines(song.lyrics)]) : '';
+  }
+
   const sourceId = song.sourceId || song.id;
   const { officialSource } = resolveOfficialSource(song);
 

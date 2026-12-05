@@ -40,6 +40,7 @@ interface PlayerContextValue {
   lyricsPrecision: LyricPrecision;
   isLyricsLoading: boolean;
   downloads: DownloadProgress[];
+  downloadPromptSong: Song | null;
   playSong: (song: Song, replaceQueue?: boolean) => void;
   playQueue: (songs: Song[], startIndex?: number) => void;
   addToQueue: (song: Song) => void;
@@ -54,6 +55,7 @@ interface PlayerContextValue {
   cyclePlayMode: () => void;
   changeQuality: (q: QualityLevel) => void;
   startDownload: (song: Song, quality?: QualityLevel) => void;
+  closeDownloadPrompt: () => void;
   dismissDownload: (songKey: string) => void;
 }
 
@@ -73,6 +75,7 @@ function loadSavedQueue(): Song[] {
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfigState] = useState<AppConfig>(() => loadConfig());
+  const [downloadPromptSong, setDownloadPromptSong] = useState<Song | null>(null);
   const [queue, setQueue] = useState<Song[]>(() => loadSavedQueue());
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [grantedQuality, setGrantedQuality] = useState<number>(0);
@@ -458,10 +461,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [loadAndPlayAtIndex, updateConfig]
   );
 
+  const closeDownloadPrompt = useCallback(() => {
+    setDownloadPromptSong(null);
+  }, []);
+
   const startDownload = useCallback((song: Song, quality?: QualityLevel) => {
+    if (quality === undefined) {
+      setDownloadPromptSong(song);
+      return;
+    }
     const cfg = configRef.current;
-    const targetQ = quality ?? cfg.quality;
-    void downloadSongWithTags(cfg, song, targetQ, (progress) => {
+    void downloadSongWithTags(cfg, song, quality, (progress) => {
       setDownloadsMap((prev) => ({
         ...prev,
         [progress.songKey]: progress,
@@ -524,6 +534,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     lyricsPrecision,
     isLyricsLoading,
     downloads,
+    downloadPromptSong,
     playSong,
     playQueue,
     addToQueue,
@@ -538,6 +549,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cyclePlayMode,
     changeQuality,
     startDownload,
+    closeDownloadPrompt,
     dismissDownload,
   };
 

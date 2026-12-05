@@ -1,4 +1,5 @@
 import type { AppConfig, Song } from '../types/music';
+import { getExtPicUrl, isExtProvider } from './extBridgeSource';
 import { apiFetch, upgradeToHttps } from './transport';
 import { getSongById } from './musicClient';
 
@@ -188,6 +189,21 @@ export async function enrichSong(
   signal?: AbortSignal
 ): Promise<Song> {
   let result = { ...song };
+
+  if (isExtProvider(result.source)) {
+    if (!result.cover && result.picId) {
+      try {
+        const picUrl = await getExtPicUrl(result, 500, signal);
+        if (picUrl) {
+          result = { ...result, cover: picUrl };
+        }
+      } catch {
+        // Keep best-effort metadata if cover lookup fails
+      }
+    }
+    return { ...result, enriched: true };
+  }
+
   const sourceId = result.sourceId || result.id;
   const { officialSource } = resolveOfficialSource(result);
 

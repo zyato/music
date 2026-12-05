@@ -1,4 +1,22 @@
-export type ProviderId = 'kuwo' | 'netease' | 'es' | 'sou';
+export type BuiltinProviderId = 'kuwo' | 'netease' | 'es' | 'sou';
+
+export type ExtProviderId =
+  | 'ext_tencent'
+  | 'ext_netease'
+  | 'ext_kuwo'
+  | 'ext_kugou'
+  | 'ext_migu'
+  | 'ext_baidu'
+  | 'ext_joox'
+  | 'ext_tidal'
+  | 'ext_qobuz'
+  | 'ext_apple'
+  | 'ext_ytmusic'
+  | 'ext_deezer'
+  | 'ext_bilibili'
+  | 'ext_embeat';
+
+export type ProviderId = BuiltinProviderId | ExtProviderId;
 
 export type SearchType = 'song' | 'artist' | 'playlist';
 
@@ -26,6 +44,20 @@ export interface Song {
   flac: boolean;
   hq: boolean;
   enriched?: boolean;
+  /** Extended bridge upstream source key */
+  extSource?: string;
+  /** Extended bridge cover art lookup id */
+  picId?: string;
+  /** Extended bridge lyric lookup id */
+  lyricId?: string;
+}
+
+export interface ProviderSearchColumn {
+  provider: ProviderId;
+  songs: Song[];
+  error?: string;
+  challengeUrl?: string;
+  bridgeMissing?: boolean;
 }
 
 export interface Artist {

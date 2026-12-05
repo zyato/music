@@ -13,6 +13,10 @@ export function getRpcEndpoint(): string {
   return `${getGatewayBase()}/rpc`;
 }
 
+export function getBridgeConfigEndpoint(): string {
+  return `${getGatewayBase()}/bridge-config`;
+}
+
 export function buildProxiedUrl(targetUrl: string): string {
   return `${getGatewayBase()}/?url=${encodeURIComponent(targetUrl)}`;
 }

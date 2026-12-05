@@ -3,18 +3,24 @@ import {
   AlertTriangle,
   ArrowLeft,
   Disc3,
+  ExternalLink,
   ListMusic,
   Loader2,
   Music2,
   Play,
+  Plug,
+  RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   UserRound,
   X,
   Zap,
 } from 'lucide-react';
+import { BRIDGE_SCRIPT_PATH } from './api/bridgeClient';
 import {
+  deduplicateSongs,
   getArtistSongs,
   getPlaylistSongs,
   searchArtists,
@@ -22,16 +28,33 @@ import {
   searchSongs,
 } from './api/musicClient';
 import { CoverImage } from './components/CoverImage';
+import { DownloadQualityModal } from './components/DownloadQualityModal';
 import { DownloadsToast } from './components/DownloadsToast';
 import { NowPlayingView } from './components/NowPlayingView';
 import { PlayerBar } from './components/PlayerBar';
+import { ProviderPicker } from './components/ProviderPicker';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { TrackList } from './components/TrackList';
-import { ALL_PROVIDERS, ARTIST_PROVIDERS } from './config/appConfig';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
-import type { Artist, Playlist, ProviderId, SearchType, Song } from './types/music';
+import type {
+  Artist,
+  Playlist,
+  ProviderId,
+  SearchType,
+  Song,
+} from './types/music';
 import { getProviderMeta } from './utils/format';
+
+interface ProviderTabState {
+  status: 'idle' | 'loading' | 'loaded' | 'error';
+  songs: Song[];
+  page: number;
+  loadingMore: boolean;
+  error?: string;
+  challengeUrl?: string;
+  bridgeMissing?: boolean;
+}
 
 const HISTORY_KEY = 'music.search-history.v1';
 
@@ -96,7 +119,12 @@ const MainShell: React.FC = () => {
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const [page, setPage] = useState(1);
-  const [songs, setSongs] = useState<Song[]>([]);
+  const [activeSongTab, setActiveSongTab] = useState<ProviderId>(
+    () => config.defaultProviders[0] || 'kuwo'
+  );
+  const [songTabCache, setSongTabCache] = useState<Partial<Record<ProviderId, ProviderTabState>>>(
+    {}
+  );
   const [artists, setArtists] = useState<Artist[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
 
@@ -118,6 +146,15 @@ const MainShell: React.FC = () => {
 
   const abortRef = useRef<AbortController | null>(null);
 
+  const handleSelectedProvidersChange = useCallback(
+    (next: ProviderId[]) => {
+      if (next.length === 0) return;
+      setSelectedProviders(next);
+      updateConfig({ ...config, defaultProviders: next });
+    },
+    [config, updateConfig]
+  );
+
   const toggleLiteMode = () => {
     updateConfig({ ...config, reducedMotion: !config.reducedMotion });
   };
@@ -136,15 +173,85 @@ const MainShell: React.FC = () => {
     });
   }, []);
 
-  const toggleProvider = (pid: ProviderId) => {
-    setSelectedProviders((prev) => {
-      if (prev.includes(pid)) {
-        if (prev.length === 1) return prev;
-        return prev.filter((p) => p !== pid);
+  const tabAbortMapRef = useRef<Partial<Record<ProviderId, AbortController>>>({});
+
+  const abortAllTabRequests = useCallback(() => {
+    for (const ac of Object.values(tabAbortMapRef.current)) {
+      ac?.abort();
+    }
+    tabAbortMapRef.current = {};
+  }, []);
+
+  const fetchTabSongs = useCallback(
+    async (kw: string, provider: ProviderId, targetPage: number, append: boolean) => {
+      const trimmed = kw.trim();
+      if (!trimmed) return;
+
+      tabAbortMapRef.current[provider]?.abort();
+      const ac = new AbortController();
+      tabAbortMapRef.current[provider] = ac;
+
+      setSongTabCache((prev) => {
+        const cur = prev[provider];
+        return {
+          ...prev,
+          [provider]: {
+            status: append ? cur?.status || 'loaded' : 'loading',
+            songs: append ? cur?.songs || [] : [],
+            page: cur?.page || 1,
+            loadingMore: append,
+            error: undefined,
+            challengeUrl: undefined,
+            bridgeMissing: false,
+          },
+        };
+      });
+
+      try {
+        const res = await searchSongs(config, trimmed, [provider], targetPage, ac.signal);
+        const col = res.byProvider[0] || { provider, songs: [] };
+        setSongTabCache((prev) => {
+          const cur = prev[provider];
+          if (col.error) {
+            return {
+              ...prev,
+              [provider]: {
+                status: 'error',
+                songs: append ? cur?.songs || [] : [],
+                page: cur?.page || 1,
+                loadingMore: false,
+                error: col.error,
+                challengeUrl: col.challengeUrl,
+                bridgeMissing: col.bridgeMissing,
+              },
+            };
+          }
+          return {
+            ...prev,
+            [provider]: {
+              status: 'loaded',
+              songs: append ? deduplicateSongs([...(cur?.songs || []), ...col.songs]) : col.songs,
+              page: targetPage,
+              loadingMore: false,
+            },
+          };
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setSongTabCache((prev) => ({
+          ...prev,
+          [provider]: {
+            status: 'error',
+            songs: append ? prev[provider]?.songs || [] : [],
+            page: prev[provider]?.page || 1,
+            loadingMore: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+        }));
       }
-      return [...prev, pid];
-    });
-  };
+    },
+    [config]
+  );
 
   const runSearch = useCallback(
     async (
@@ -158,8 +265,30 @@ const MainShell: React.FC = () => {
       if (!trimmed) return;
 
       abortRef.current?.abort();
+      abortAllTabRequests();
       const ac = new AbortController();
       abortRef.current = ac;
+
+      setError(null);
+      setWarnings([]);
+      setSubmittedKeyword(trimmed);
+      pushHistory(trimmed);
+
+      if (mode === 'song') {
+        const effectiveProviders = providers.length > 0 ? providers : config.defaultProviders;
+        const initialTab = effectiveProviders.includes(activeSongTab)
+          ? activeSongTab
+          : effectiveProviders[0];
+        setActiveArtist(null);
+        setActivePlaylist(null);
+        setHydrationProgress(null);
+        setLoading(false);
+        setLoadingMore(false);
+        setSongTabCache({});
+        setActiveSongTab(initialTab);
+        void fetchTabSongs(trimmed, initialTab, 1, false);
+        return;
+      }
 
       if (append) setLoadingMore(true);
       else {
@@ -168,17 +297,9 @@ const MainShell: React.FC = () => {
         setActivePlaylist(null);
         setHydrationProgress(null);
       }
-      setError(null);
-      setWarnings([]);
-      setSubmittedKeyword(trimmed);
-      pushHistory(trimmed);
 
       try {
-        if (mode === 'song') {
-          const res = await searchSongs(config, trimmed, providers, targetPage, ac.signal);
-          setSongs((prev) => (append ? [...prev, ...res.songs] : res.songs));
-          setWarnings(res.warnings);
-        } else if (mode === 'artist') {
+        if (mode === 'artist') {
           const res = await searchArtists(config, trimmed, providers, targetPage, ac.signal);
           setArtists((prev) => (append ? [...prev, ...res.artists] : res.artists));
           setWarnings(res.warnings);
@@ -195,7 +316,19 @@ const MainShell: React.FC = () => {
         setLoadingMore(false);
       }
     },
-    [config, pushHistory]
+    [abortAllTabRequests, activeSongTab, config, fetchTabSongs, pushHistory]
+  );
+
+  const handleSelectSongTab = useCallback(
+    (provider: ProviderId) => {
+      setActiveSongTab(provider);
+      if (!submittedKeyword) return;
+      const state = songTabCache[provider];
+      if (!state || state.status === 'idle') {
+        void fetchTabSongs(submittedKeyword, provider, 1, false);
+      }
+    },
+    [fetchTabSongs, songTabCache, submittedKeyword]
   );
 
   const openArtist = async (artist: Artist, targetPage = 1, append = false) => {
@@ -265,8 +398,10 @@ const MainShell: React.FC = () => {
 
   const resetHome = () => {
     abortRef.current?.abort();
+    abortAllTabRequests();
     setSubmittedKeyword('');
     setKeyword('');
+    setSongTabCache({});
     setActiveArtist(null);
     setActivePlaylist(null);
     setError(null);
@@ -279,10 +414,28 @@ const MainShell: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchType]);
 
-  const visibleProviders =
-    searchType === 'artist'
-      ? ALL_PROVIDERS.filter((p) => ARTIST_PROVIDERS.includes(p.id))
-      : ALL_PROVIDERS;
+  // Keep activeSongTab valid when user checks/unchecks providers
+  useEffect(() => {
+    if (selectedProviders.length === 0) return;
+    if (!selectedProviders.includes(activeSongTab)) {
+      const nextTab = selectedProviders[0];
+      setActiveSongTab(nextTab);
+      if (submittedKeyword && searchType === 'song') {
+        const state = songTabCache[nextTab];
+        if (!state || state.status === 'idle') {
+          void fetchTabSongs(submittedKeyword, nextTab, 1, false);
+        }
+      }
+    }
+  }, [activeSongTab, fetchTabSongs, searchType, selectedProviders, songTabCache, submittedKeyword]);
+
+  const activeTabState: ProviderTabState = songTabCache[activeSongTab] || {
+    status: 'idle',
+    songs: [],
+    page: 1,
+    loadingMore: false,
+  };
+  const activeTabMeta = getProviderMeta(activeSongTab);
 
   return (
     <div
@@ -412,26 +565,12 @@ const MainShell: React.FC = () => {
             </div>
 
             {searchType !== 'playlist' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-                <span className="text-xs text-zinc-500 mr-0.5 shrink-0">音源</span>
-                {visibleProviders.map((p) => {
-                  const active = selectedProviders.includes(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => toggleProvider(p.id)}
-                      className={`shrink-0 px-3 py-1 rounded-full text-xs border transition-colors ${
-                        active
-                          ? 'bg-white/15 border-white/25 text-white font-medium'
-                          : 'bg-black/30 border-white/[0.07] text-zinc-500 hover:text-zinc-200'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <ProviderPicker
+                searchType={searchType}
+                selected={selectedProviders}
+                onChange={handleSelectedProvidersChange}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
             )}
           </div>
 
@@ -679,39 +818,216 @@ const MainShell: React.FC = () => {
             </div>
           </section>
         ) : searchType === 'song' ? (
-          /* Song Results */
+          /* Tabbed Lazy-Loaded Song Results grouped by selected provider */
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-zinc-300">
-                找到 {songs.length} 首歌曲
-              </h2>
-              {songs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => playQueue(songs, 0)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/10 hover:bg-gradient-to-r hover:from-orange-500 hover:to-rose-500 text-xs font-medium text-white transition-colors"
-                >
-                  <Play size={13} className="fill-current" />
-                  播放全部
-                </button>
+            {/* Provider Tabs Bar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {selectedProviders.map((provider) => {
+                const meta = getProviderMeta(provider);
+                const st = songTabCache[provider];
+                const isActive = provider === activeSongTab;
+                return (
+                  <button
+                    key={provider}
+                    type="button"
+                    onClick={() => handleSelectSongTab(provider)}
+                    className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl border text-xs font-medium transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-gradient-to-r from-orange-500/25 to-rose-500/20 border-orange-400/50 text-white shadow-md shadow-orange-500/10'
+                        : 'bg-zinc-900/65 border-white/[0.08] text-zinc-400 hover:text-zinc-100 hover:border-white/20'
+                    }`}
+                  >
+                    <span>{meta.label}</span>
+                    {st?.status === 'loading' ? (
+                      <Loader2 size={12} className="animate-spin text-orange-300" />
+                    ) : st?.status === 'loaded' ? (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                          isActive ? 'bg-white/15 text-white' : 'bg-white/[0.07] text-zinc-400'
+                        }`}
+                      >
+                        {st.songs.length}
+                      </span>
+                    ) : st?.status === 'error' ? (
+                      <span className="w-2 h-2 rounded-full bg-amber-400" title={st.error} />
+                    ) : (
+                      <span className="text-[10px] text-zinc-500">点击加载</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Provider Panel */}
+            <div className="rounded-3xl border border-white/[0.09] bg-zinc-900/65 overflow-hidden shadow-lg shadow-black/25">
+              {/* Panel Header */}
+              <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-white/[0.07] bg-white/[0.02]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`text-xs px-2.5 py-0.5 rounded-full border font-semibold ${activeTabMeta.badgeClass}`}
+                  >
+                    {activeTabMeta.label}
+                  </span>
+                  <span className="text-xs text-zinc-400 tabular-nums">
+                    {activeTabState.status === 'loading'
+                      ? '正在加载...'
+                      : activeTabState.status === 'error'
+                      ? '加载异常'
+                      : activeTabState.status === 'loaded'
+                      ? `已加载 ${activeTabState.songs.length} 首歌曲`
+                      : '待加载'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {activeTabState.songs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => playQueue(activeTabState.songs, 0)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-gradient-to-r hover:from-orange-500 hover:to-rose-500 text-xs font-medium text-white transition-colors cursor-pointer"
+                    >
+                      <Play size={12} className="fill-current" />
+                      <span>播放本栏</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={activeTabState.status === 'loading' || activeTabState.loadingMore}
+                    onClick={() => void fetchTabSongs(submittedKeyword, activeSongTab, 1, false)}
+                    title="刷新当前音源"
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={activeTabState.status === 'loading' ? 'animate-spin' : ''}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {/* Panel Body */}
+              {activeTabState.status === 'loading' ? (
+                <div className="py-20 flex flex-col items-center justify-center gap-2.5 text-sm text-zinc-400">
+                  <Loader2 size={24} className="animate-spin text-orange-400" />
+                  <span>正在检索「{activeTabMeta.label}」曲库...</span>
+                </div>
+              ) : activeTabState.bridgeMissing ? (
+                <div className="py-12 px-6 flex flex-col items-center text-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
+                    <Plug size={20} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-zinc-100">未检测到油猴桥接脚本</p>
+                    <p className="text-xs text-zinc-400 max-w-sm">
+                      扩展音源需要安装配套油猴脚本，以复用本机浏览器网络与 Cookie。
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <a
+                      href={BRIDGE_SCRIPT_PATH}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500/20 border border-orange-500/40 text-xs font-medium text-orange-200 hover:bg-orange-500/30"
+                    >
+                      <span>安装油猴脚本</span>
+                      <ExternalLink size={12} />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs text-zinc-200 cursor-pointer"
+                    >
+                      桥接设置
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void fetchTabSongs(submittedKeyword, activeSongTab, 1, false)}
+                      className="px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs text-zinc-200 cursor-pointer"
+                    >
+                      重试
+                    </button>
+                  </div>
+                </div>
+              ) : activeTabState.challengeUrl ? (
+                <div className="py-12 px-6 flex flex-col items-center text-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-300">
+                    <ShieldCheck size={20} />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-zinc-100">
+                      需要完成一次 Cloudflare 人机验证
+                    </p>
+                    <p className="text-xs text-zinc-400 max-w-sm">
+                      点击下方按钮打开验证页面，通过校验后返回点击重试。
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <a
+                      href={activeTabState.challengeUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-500/40 text-xs font-medium text-sky-200 hover:bg-sky-500/30"
+                    >
+                      <ShieldCheck size={13} />
+                      <span>去完成 CF 验证</span>
+                      <ExternalLink size={12} />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void fetchTabSongs(submittedKeyword, activeSongTab, 1, false)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs text-zinc-200 cursor-pointer"
+                    >
+                      <span>验证完成，重试</span>
+                    </button>
+                  </div>
+                </div>
+              ) : activeTabState.error ? (
+                <div className="py-12 px-6 flex flex-col items-center text-center gap-3">
+                  <AlertTriangle size={22} className="text-rose-400" />
+                  <p className="text-xs text-rose-200/90 break-all max-w-md">
+                    {activeTabState.error}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchTabSongs(submittedKeyword, activeSongTab, 1, false)}
+                    className="px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs text-zinc-200 cursor-pointer"
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : activeTabState.songs.length === 0 ? (
+                <div className="py-16 text-center text-sm text-zinc-500">
+                  「{activeTabMeta.label}」未找到与「{submittedKeyword}」相关的歌曲
+                </div>
+              ) : (
+                <>
+                  <TrackList
+                    songs={activeTabState.songs}
+                    compact
+                    hideProviderBadge
+                    emptyText={`未找到与「${submittedKeyword}」相关的歌曲`}
+                  />
+                  <div className="px-4 py-3 border-t border-white/[0.06] bg-white/[0.015] flex justify-center">
+                    <button
+                      type="button"
+                      disabled={activeTabState.loadingMore}
+                      onClick={() =>
+                        void fetchTabSongs(
+                          submittedKeyword,
+                          activeSongTab,
+                          activeTabState.page + 1,
+                          true
+                        )
+                      }
+                      className="px-6 py-2 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      {activeTabState.loadingMore && <Loader2 size={13} className="animate-spin" />}
+                      <span>加载更多</span>
+                    </button>
+                  </div>
+                </>
               )}
             </div>
-            <TrackList songs={songs} emptyText={`未找到与「${submittedKeyword}」相关的歌曲`} />
-            {songs.length > 0 && (
-              <div className="flex justify-center pt-2">
-                <button
-                  type="button"
-                  disabled={loadingMore}
-                  onClick={() =>
-                    void runSearch(submittedKeyword, 'song', selectedProviders, page + 1, true)
-                  }
-                  className="px-6 py-2.5 rounded-full border border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 transition-colors"
-                >
-                  {loadingMore && <Loader2 size={14} className="animate-spin" />}
-                  加载更多
-                </button>
-              </div>
-            )}
           </section>
         ) : searchType === 'artist' ? (
           /* Artist Grid */
@@ -831,6 +1147,7 @@ const MainShell: React.FC = () => {
         )}
       </main>
 
+      <DownloadQualityModal />
       <DownloadsToast />
       <PlayerBar
         onOpenNowPlaying={() => setNowPlayingOpen(true)}

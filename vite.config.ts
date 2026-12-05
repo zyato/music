@@ -1,6 +1,34 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+/**
+ * Reads `.env.local` without letting dotenv strip inline `#` characters inside unquoted secret keys.
+ */
+function readRawEnvLocal(cwd: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const filePath = path.join(cwd, '.env.local');
+  if (!fs.existsSync(filePath)) return out;
+  const content = fs.readFileSync(filePath, 'utf8');
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+      (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (key) out[key] = val;
+  }
+  return out;
+}
 
 /**
  * Local dev-only middleware that delegates `/__api_proxy__/*` directly to `workers/cors-proxy.js`
@@ -47,6 +75,9 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
             UPSTREAM_GATEWAY: env.UPSTREAM_GATEWAY || '',
             UPSTREAM_SIGN_KEY: env.UPSTREAM_SIGN_KEY || '',
             UPSTREAM_XOR_KEY: env.UPSTREAM_XOR_KEY || '',
+            BRIDGE_UPSTREAM_ORIGIN: env.BRIDGE_UPSTREAM_ORIGIN || '',
+            BRIDGE_API_ORIGIN: env.BRIDGE_API_ORIGIN || '',
+            BRIDGE_UPSTREAM_VERSION: env.BRIDGE_UPSTREAM_VERSION || '',
           };
 
           const workerResp = await workerMod.default.fetch(webReq, workerEnv);
@@ -71,7 +102,8 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+  const cwd = process.cwd();
+  const env = { ...loadEnv(mode, cwd, ''), ...readRawEnvLocal(cwd) };
   return {
     base: './',
     plugins: [react(), tailwindcss(), devGatewayPlugin(env)],

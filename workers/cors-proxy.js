@@ -211,9 +211,56 @@ async function defaultGatewayAdapter(request, env, origin) {
   });
 }
 
+function deriveApiOrigin(mainOrigin) {
+  try {
+    const u = new URL(mainOrigin);
+    if (u.hostname.startsWith('music.')) {
+      return `${u.protocol}//music-api.${u.hostname.slice('music.'.length)}`;
+    }
+  } catch {
+    // ignore
+  }
+  return mainOrigin;
+}
+
+async function bridgeConfigAdapter(request, env, origin) {
+  if (request.method !== 'GET') {
+    return new Response('Method not allowed', { status: 405, headers: corsHeaders(origin) });
+  }
+  const bridgeOrigin = (env.BRIDGE_UPSTREAM_ORIGIN || '').trim().replace(/\/+$/, '');
+  const bridgeApiOrigin =
+    (env.BRIDGE_API_ORIGIN || '').trim().replace(/\/+$/, '') ||
+    (bridgeOrigin ? deriveApiOrigin(bridgeOrigin) : '');
+  const bridgeVersion = (env.BRIDGE_UPSTREAM_VERSION || '2026.11.22').trim();
+  if (!bridgeOrigin) {
+    return new Response(
+      JSON.stringify({
+        error: 'Worker missing BRIDGE_UPSTREAM_ORIGIN secret',
+      }),
+      { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) } }
+    );
+  }
+  return new Response(
+    JSON.stringify({
+      origin: bridgeOrigin,
+      apiOrigin: bridgeApiOrigin,
+      version: bridgeVersion,
+    }),
+    {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'private, max-age=300',
+        ...corsHeaders(origin),
+      },
+    }
+  );
+}
+
 // Registry for future independent music source adapters (e.g. '/adapter/qq', '/adapter/kugou').
 const ADAPTERS = {
   '/rpc': defaultGatewayAdapter,
+  '/bridge-config': bridgeConfigAdapter,
 };
 
 export default {

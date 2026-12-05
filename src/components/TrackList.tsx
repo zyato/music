@@ -9,11 +9,15 @@ import { CoverImage } from './CoverImage';
 interface TrackListProps {
   songs: Song[];
   emptyText?: string;
+  compact?: boolean;
+  hideProviderBadge?: boolean;
 }
 
 export const TrackList: React.FC<TrackListProps> = ({
   songs,
   emptyText = '暂无曲目',
+  compact = false,
+  hideProviderBadge = false,
 }) => {
   const { currentSong, isPlaying, playQueue, addToQueue, startDownload, downloads } = usePlayer();
   const currentKey = currentSong ? songIdentityKey(currentSong) : '';
@@ -29,7 +33,13 @@ export const TrackList: React.FC<TrackListProps> = ({
   const downloadMap = new Map(downloads.map((d) => [d.songKey, d]));
 
   return (
-    <div className="divide-y divide-white/[0.05] rounded-3xl border border-white/[0.08] bg-zinc-900/65 overflow-hidden shadow-lg shadow-black/25">
+    <div
+      className={
+        compact
+          ? 'divide-y divide-white/[0.05] overflow-hidden'
+          : 'divide-y divide-white/[0.05] rounded-3xl border border-white/[0.08] bg-zinc-900/65 overflow-hidden shadow-lg shadow-black/25'
+      }
+    >
       {songs.map((song, idx) => {
         const key = songIdentityKey(song);
         const isCurrent = key === currentKey;
@@ -44,7 +54,9 @@ export const TrackList: React.FC<TrackListProps> = ({
             key={`${key}-${idx}`}
             onDoubleClick={() => playQueue(songs, idx)}
             style={{ animationDelay: `${Math.min(idx * 22, 320)}ms` }}
-            className={`animate-fade-up group flex items-center gap-2.5 sm:gap-3 px-3 sm:px-5 py-2.5 sm:py-3 transition-all duration-200 ${
+            className={`animate-fade-up group flex items-center ${
+              compact ? 'gap-2 px-3 py-2' : 'gap-2.5 sm:gap-3 px-3 sm:px-5 py-2.5 sm:py-3'
+            } transition-all duration-200 ${
               isCurrent
                 ? 'bg-gradient-to-r from-orange-500/15 via-rose-500/10 to-transparent'
                 : 'hover:bg-white/[0.05] active:bg-white/[0.07]'
@@ -107,11 +119,13 @@ export const TrackList: React.FC<TrackListProps> = ({
                 >
                   {song.name || '加载曲目中...'}
                 </span>
-                <span
-                  className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-md border font-medium ${provider.badgeClass}`}
-                >
-                  {provider.label}
-                </span>
+                {!hideProviderBadge && (
+                  <span
+                    className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-md border font-medium ${provider.badgeClass}`}
+                  >
+                    {provider.label}
+                  </span>
+                )}
                 {song.flac && (
                   <span className="hidden sm:inline-block shrink-0 text-[10px] px-1.5 py-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 font-semibold">
                     SQ
