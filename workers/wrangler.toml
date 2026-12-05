@@ -9,6 +9,17 @@ routes = [
   { pattern = "music-api.yato.top", custom_domain = true }
 ]
 
+# 访问统计（Cloudflare D1）：
+# 1. 创建库：cd workers && npx wrangler d1 create music-stats
+# 2. 取消下方注释并填入返回的 database_id
+# 3. 建表：  cd workers && npx wrangler d1 execute music-stats --remote --file=./schema.sql
+# 4. 配置查看统计的鉴权密钥（Secret）：STATS_ADMIN_TOKEN
+#
+[[d1_databases]]
+binding = "STATS_DB"
+database_name = "music-stats"
+database_id = "73515bf6-8db2-40a1-a460-b66af765e081"
+
 # 在 Cloudflare 后台 Settings -> Variables and Secrets 中配置以下变量/密钥（不写入公开仓库）：
 # - ALLOWED_ORIGINS        (Text)   : https://music.yato.top
 # - UPSTREAM_GATEWAY       (Secret) : 上游网关完整 URL
@@ -16,3 +27,4 @@ routes = [
 # - UPSTREAM_XOR_KEY       (Secret) : 上游异或密钥
 # - BRIDGE_UPSTREAM_ORIGIN (Secret) : 扩展音源上游根地址（可选 BRIDGE_API_ORIGIN / BRIDGE_CN_ORIGIN / BRIDGE_UPSTREAM_VERSION）
 # - TABOS_UPSTREAM_ORIGIN  (Secret) : 免验证无损聚合音源根地址（/adapter/tabos）
+# - STATS_ADMIN_TOKEN      (Secret) : GET /stats 管理接口鉴权 Token（Authorization: Bearer <token>）

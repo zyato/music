@@ -21,6 +21,10 @@ export function getTabosAdapterEndpoint(): string {
   return `${getGatewayBase()}/adapter/tabos`;
 }
 
+export function getVisitEndpoint(): string {
+  return `${getGatewayBase()}/visit`;
+}
+
 export function buildProxiedUrl(targetUrl: string): string {
   return `${getGatewayBase()}/?url=${encodeURIComponent(targetUrl)}`;
 }

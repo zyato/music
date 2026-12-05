@@ -44,7 +44,7 @@ function corsHeaders(allowedOrigin) {
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, X-Admin-Token',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -776,21 +776,269 @@ async function tabosMusicAdapter(request, env, origin) {
   }
 }
 
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const aBytes = textEncoder.encode(a);
+  const bBytes = textEncoder.encode(b);
+  if (aBytes.length !== bBytes.length || aBytes.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i++) {
+    diff |= aBytes[i] ^ bBytes[i];
+  }
+  return diff === 0;
+}
+
+function extractClientMeta(request) {
+  const cfIp = (request.headers.get('CF-Connecting-IP') || '').trim();
+  const xff = (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
+  const ip = (cfIp || xff).slice(0, 64);
+
+  const cf = request && typeof request.cf === 'object' && request.cf ? request.cf : {};
+  const country = typeof cf.country === 'string' ? cf.country.trim().toUpperCase().slice(0, 8) : '';
+  const city = typeof cf.city === 'string' ? cf.city.trim().slice(0, 120) : '';
+  const rawAsn = cf.asn;
+  const parsedAsn =
+    typeof rawAsn === 'number' && Number.isInteger(rawAsn)
+      ? rawAsn
+      : Number.parseInt(String(rawAsn || ''), 10);
+  const asn = Number.isInteger(parsedAsn) && parsedAsn > 0 ? parsedAsn : 0;
+  const asOrg = typeof cf.asOrganization === 'string' ? cf.asOrganization.trim().slice(0, 160) : '';
+
+  return { ip, country, city, asn, asOrg };
+}
+
+const UTC8_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function formatUtc8Date(date) {
+  return new Date(date.getTime() + UTC8_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+async function visitAdapter(request, env, origin, ctx) {
+  if (request.method !== 'POST') {
+    return new Response('Method not allowed', { status: 405, headers: corsHeaders(origin) });
+  }
+
+  const baseHeaders = {
+    'Cache-Control': 'no-store',
+    ...corsHeaders(origin),
+  };
+
+  if (!env || !env.STATS_DB) {
+    return new Response(null, {
+      status: 204,
+      headers: { ...baseHeaders, 'X-Stats-Status': 'unconfigured' },
+    });
+  }
+
+  const meta = extractClientMeta(request);
+  if (!meta.ip) {
+    return new Response(null, {
+      status: 204,
+      headers: { ...baseHeaders, 'X-Stats-Status': 'missing-ip' },
+    });
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const day = formatUtc8Date(now);
+
+  const upsertIpStmt = env.STATS_DB.prepare(
+    `INSERT INTO ip_visits (ip, visits, country, city, asn, as_org, first_seen, last_seen)
+     VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?6)
+     ON CONFLICT(ip) DO UPDATE SET
+       visits = ip_visits.visits + 1,
+       country = CASE WHEN excluded.country != '' THEN excluded.country ELSE ip_visits.country END,
+       city = CASE WHEN excluded.city != '' THEN excluded.city ELSE ip_visits.city END,
+       asn = CASE WHEN excluded.asn > 0 THEN excluded.asn ELSE ip_visits.asn END,
+       as_org = CASE WHEN excluded.as_org != '' THEN excluded.as_org ELSE ip_visits.as_org END,
+       last_seen = excluded.last_seen`
+  ).bind(meta.ip, meta.country, meta.city, meta.asn, meta.asOrg, nowIso);
+
+  const upsertDailyStmt = env.STATS_DB.prepare(
+    `INSERT INTO daily_visits (day, visits)
+     VALUES (?1, 1)
+     ON CONFLICT(day) DO UPDATE SET
+       visits = daily_visits.visits + 1`
+  ).bind(day);
+
+  const writePromise = env.STATS_DB.batch([upsertIpStmt, upsertDailyStmt]).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(writePromise);
+  } else {
+    await writePromise;
+  }
+
+  return new Response(null, { status: 204, headers: baseHeaders });
+}
+
+function extractStatsToken(request) {
+  const auth = (request.headers.get('Authorization') || '').trim();
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return (request.headers.get('X-Admin-Token') || '').trim();
+}
+
+async function statsAdapter(request, env, origin, allowedOrigins) {
+  const extraCors = origin && allowedOrigins.has(origin) ? corsHeaders(origin) : {};
+  const jsonHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraCors,
+  };
+
+  if (request.method === 'OPTIONS') {
+    if (!origin || !allowedOrigins.has(origin)) {
+      return new Response('Forbidden origin', { status: 403, headers: { Vary: 'Origin' } });
+    }
+    return new Response(null, { status: 204, headers: extraCors });
+  }
+
+  if (request.method !== 'GET') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: jsonHeaders,
+    });
+  }
+
+  const expectedToken = (env && typeof env.STATS_ADMIN_TOKEN === 'string'
+    ? env.STATS_ADMIN_TOKEN
+    : ''
+  ).trim();
+  if (!expectedToken) {
+    return new Response(JSON.stringify({ error: 'STATS_ADMIN_TOKEN is not configured' }), {
+      status: 503,
+      headers: jsonHeaders,
+    });
+  }
+
+  const providedToken = extractStatsToken(request);
+  if (!timingSafeEqualStr(providedToken, expectedToken)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: {
+        ...jsonHeaders,
+        'WWW-Authenticate': 'Bearer realm="music-stats"',
+      },
+    });
+  }
+
+  if (!env || !env.STATS_DB) {
+    return new Response(JSON.stringify({ error: 'STATS_DB binding is not configured' }), {
+      status: 503,
+      headers: jsonHeaders,
+    });
+  }
+
+  const reqUrl = new URL(request.url);
+  const rawLimit = Number.parseInt(reqUrl.searchParams.get('limit') || '100', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, rawLimit)) : 100;
+  const rawOffset = Number.parseInt(reqUrl.searchParams.get('offset') || '0', 10);
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
+  const rawDays = Number.parseInt(reqUrl.searchParams.get('days') || '30', 10);
+  const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, rawDays)) : 30;
+  const sort = reqUrl.searchParams.get('sort') === 'recent' ? 'recent' : 'visits';
+  const ipFilter = (reqUrl.searchParams.get('ip') || '').trim();
+
+  try {
+    const summaryRow = await env.STATS_DB.prepare(
+      'SELECT COALESCE(SUM(visits), 0) AS total_visits, COUNT(*) AS unique_ips FROM ip_visits'
+    ).first();
+
+    const dailyRes = await env.STATS_DB.prepare(
+      'SELECT day, visits FROM daily_visits ORDER BY day DESC LIMIT ?1'
+    )
+      .bind(days)
+      .all();
+
+    let ipsRes;
+    if (ipFilter) {
+      ipsRes = await env.STATS_DB.prepare(
+        `SELECT ip, visits, country, city, asn, as_org, first_seen, last_seen
+         FROM ip_visits
+         WHERE ip = ?1`
+      )
+        .bind(ipFilter)
+        .all();
+    } else {
+      const orderBy =
+        sort === 'recent' ? 'last_seen DESC, visits DESC' : 'visits DESC, last_seen DESC';
+      ipsRes = await env.STATS_DB.prepare(
+        `SELECT ip, visits, country, city, asn, as_org, first_seen, last_seen
+         FROM ip_visits
+         ORDER BY ${orderBy}
+         LIMIT ?1 OFFSET ?2`
+      )
+        .bind(limit, offset)
+        .all();
+    }
+
+    const ips = (ipsRes?.results || []).map((row) => ({
+      ip: String(row.ip || ''),
+      visits: Number(row.visits || 0),
+      country: String(row.country || ''),
+      city: String(row.city || ''),
+      asn: Number(row.asn || 0),
+      asOrg: String(row.as_org || ''),
+      firstSeen: String(row.first_seen || ''),
+      lastSeen: String(row.last_seen || ''),
+    }));
+
+    const daily = (dailyRes?.results || []).map((row) => ({
+      day: String(row.day || ''),
+      visits: Number(row.visits || 0),
+    }));
+
+    return new Response(
+      JSON.stringify({
+        summary: {
+          totalVisits: Number(summaryRow?.total_visits || 0),
+          uniqueIps: Number(summaryRow?.unique_ips || 0),
+        },
+        daily,
+        pagination: {
+          limit,
+          offset,
+          returned: ips.length,
+        },
+        ips,
+      }),
+      { status: 200, headers: jsonHeaders }
+    );
+  } catch (err) {
+    return new Response(
+      JSON.stringify({
+        error: 'Failed to query stats database',
+        detail: err instanceof Error ? err.message : String(err),
+      }),
+      { status: 500, headers: jsonHeaders }
+    );
+  }
+}
+
 // Registry for future independent music source adapters (e.g. '/adapter/qq', '/adapter/kugou').
 const ADAPTERS = {
   '/rpc': defaultGatewayAdapter,
   '/bridge-config': bridgeConfigAdapter,
   '/adapter/tabos': tabosMusicAdapter,
+  '/visit': visitAdapter,
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const allowedOrigins = parseAllowedOrigins(env);
     if (allowedOrigins.size === 0) {
       return new Response('Server misconfigured: ALLOWED_ORIGINS is not set', { status: 500 });
     }
 
+    const reqUrl = new URL(request.url);
     const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
+
+    // Admin stats endpoint uses Bearer / X-Admin-Token auth and does not require a browser Origin header.
+    if (reqUrl.pathname === '/stats') {
+      return statsAdapter(request, env, origin, allowedOrigins);
+    }
+
     if (!origin || !allowedOrigins.has(origin)) {
       return new Response('Forbidden origin', {
         status: 403,
@@ -802,10 +1050,9 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
-    const reqUrl = new URL(request.url);
     const adapter = ADAPTERS[reqUrl.pathname];
     if (adapter) {
-      return adapter(request, env, origin);
+      return adapter(request, env, origin, ctx);
     }
 
     const targetParam = reqUrl.searchParams.get('url');

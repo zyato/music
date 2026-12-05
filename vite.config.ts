@@ -59,7 +59,7 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
 
           const headers = new Headers();
           headers.set('Origin', origin);
-          for (const key of ['accept', 'content-type']) {
+          for (const key of ['accept', 'content-type', 'authorization', 'x-admin-token']) {
             const val = req.headers[key];
             if (typeof val === 'string') headers.set(key, val);
           }
@@ -80,6 +80,7 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
             BRIDGE_CN_ORIGIN: env.BRIDGE_CN_ORIGIN || '',
             BRIDGE_UPSTREAM_VERSION: env.BRIDGE_UPSTREAM_VERSION || '',
             TABOS_UPSTREAM_ORIGIN: env.TABOS_UPSTREAM_ORIGIN || '',
+            STATS_ADMIN_TOKEN: env.STATS_ADMIN_TOKEN || '',
           };
 
           const workerResp = await workerMod.default.fetch(webReq, workerEnv);
