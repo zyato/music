@@ -25,14 +25,10 @@ export function getDefaultConfig(): AppConfig {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   return {
-    baseUrl: 'https://hk.zpod.net',
-    appRequestPath: '/appRequest',
     providers: ['kuwo', 'netease', 'es', 'sou'],
     defaultProviders: ['kuwo', 'netease', 'es'],
     searchLimit: 20,
     quality: 2,
-    platform: 'android',
-    version: '4.0.0',
     reducedMotion: prefersReduced,
   };
 }

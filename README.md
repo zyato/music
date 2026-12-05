@@ -1,57 +1,40 @@
 # Music
 
-**无服务器静态音乐播放器**（Vite + React 19 + TypeScript + Tailwind CSS v4），面向 GitHub Pages (`*.github.io`) 静态托管。
+**无服务器静态音乐播放器**（Vite + React 19 + TypeScript + Tailwind CSS v4），面向 GitHub Pages 静态托管与 Cloudflare Worker 边缘网关。
 
 ## 核心能力
 
-- **三种搜索模式**：
-  - **歌曲搜索**：并发检索 `kuwo` / `netease` / `es` / `sou`，结果去重并标注音源与 `HQ`/`SQ` 标识，支持分页加载。
-  - **歌手搜索**：并发检索 `kuwo` / `netease` 歌手，点击歌手卡片进入作品页（`GetArtistSongs`）并支持分页。
-  - **歌单搜索**：检索共享歌单（`GetCollectionShareList`），点击歌单自动解析 `GetCollectionDetailListById` 并并发调用 `GetSong` 补全曲目元信息。
-- **在线播放与滚动歌词**：
-  - 完整播放队列（持久化于 `localStorage`）、顺序/列表循环/单曲循环/随机播放、音质切换（`128K` / `320K` / `FLAC`）、键盘快捷键（`Space` 播放暂停、`←`/`→` 快进快退 5 秒）及系统 `MediaSession` 媒体键集成。
-  - 全屏播放页展示高清专辑封面、动态毛玻璃背景、专辑/发行日期/作词/作曲元信息、**同步滚动歌词**（支持网易云 YRC 转换的 Enhanced LRC **逐字高亮**，点击任意歌词行跳转播放）以及单独导出 `.lrc`。
-- **浏览器端流式下载 + 二进制标签写入**：
-  - 音频直链（`player.zpod.net`）与专辑封面均由浏览器直连下载，不经过任何业务后端。
-  - 纯 TypeScript 二进制写标签引擎，下载完成前在内存自动写入标题、艺术家、专辑、发行日期、作词、作曲、歌词与专辑封面：
-    - **MP3**：ID3v2.3（`TIT2` / `TPE1` / `TALB` / `TDRC` / `TYER` / `TDAT` / `TEXT` / `TCOM` / `USLT` / `APIC`）
-    - **FLAC**：Vorbis Comment + `METADATA_BLOCK_PICTURE`
-    - **M4A / MP4**：iTunes `moov/udta/meta/ilst` + 自动修正 `stco`/`co64` 偏移
+- **三种搜索模式**：歌曲多源并发搜索、歌手搜索与作品展开、共享歌单搜索与曲目自动补全。
+- **沉浸播放与滚动歌词**：移动端与桌面端自适应布局、旋转黑胶封套、同步滚动歌词（支持逐字/逐行流光推进）、点击歌词跳转、一键切换「动效 / 轻量流畅」模式。
+- **浏览器端音频下载与标签写入**：纯 TypeScript 二进制写标签引擎，支持 MP3（ID3v2.3）、FLAC（Vorbis Comment + Picture）与 M4A（MP4 `ilst` + `stco`/`co64` 偏移修正），自动嵌入标题、艺术家、专辑、日期、作词、作曲、歌词与封面。
+- **轻量边缘网关（方案 A）**：上游网关地址与协议密钥全部存放于 Cloudflare Worker Secrets，公开仓库与前端构建产物零上游信息；音频播放与下载由各用户浏览器直连，独立计算用户 IP 且不消耗 Worker 流量；Worker 内置 `ADAPTERS` 路由注册表，便于后续扩展独立新音源。
 
-## 本地开发与验证
+## 本地开发
 
-```bash
-npm install
-npm test        # 运行协议、歌词解析与 MP3/FLAC/M4A 写标签单元测试
-npm run dev     # 启动本地开发服务（内置 /__api_proxy__ 开发代理，开箱即用）
-npm run build   # 生成纯静态 dist/ 目录
-```
+1. 在项目根目录新建 `.env.local`（已被 `.gitignore` 忽略，不会进入 Git）：
+   ```env
+   UPSTREAM_GATEWAY=<上游 RPC 地址>
+   UPSTREAM_SIGN_KEY=<上游签名密钥>
+   UPSTREAM_XOR_KEY=<上游异或密钥>
+   ```
+2. 启动开发服务或构建：
+   ```bash
+   npm install
+   npm test        # 运行单元测试
+   npm run dev     # 本地开发（内置 /__api_proxy__ 复用 Worker 逻辑）
+   npm run build   # 生成纯静态 dist/ 目录
+   ```
 
-## GitHub Pages 无服务器部署
+## Cloudflare Worker 配置
 
-1. 将本目录推送到你的 GitHub 仓库（如 `<username>/music`）。
-2. 在仓库 `Settings -> Pages -> Source` 选择 **GitHub Actions**。
-3. 推送到 `main` 分支后，内置工作流 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) 会自动执行测试、构建并发布到 `github.io`。
+在 Cloudflare 后台进入 `music-cors-proxy` → **Settings → Variables and Secrets** 配置：
+- `ALLOWED_ORIGINS`（Text）：前端访问域名（如 `https://music.yato.top`）
+- `UPSTREAM_GATEWAY`（Secret）：上游 RPC 完整 URL
+- `UPSTREAM_SIGN_KEY`（Secret）：上游签名密钥
+- `UPSTREAM_XOR_KEY`（Secret）：上游异或密钥
 
-### 关于 GitHub Pages 的浏览器 CORS 说明
-
-经线上实测：
-
-| 域名 / 接口 | 实测 `Access-Control-Allow-Origin` | 静态站访问方式 |
-| --- | --- | --- |
-| `player.zpod.net`（音频直链） | `*` | 浏览器**直接播放与下载**，不经代理 |
-| `img2.kuwo.cn` / `p*.music.126.net`（封面） | `*` | 浏览器**直接加载与嵌入标签** |
-| `m.kuwo.cn`（酷我元信息与 H5 歌词） | `*` | 浏览器**直连** |
-| `hk.zpod.net/appRequest`、`music.163.com/api/*` | 无（缺失） | 需通过免费 Cloudflare Worker 转发少量 JSON |
-
-项目已在 [`workers/cors-proxy.js`](workers/cors-proxy.js) 内置 0 成本 Cloudflare Worker 模板（仅允许白名单 API 域名，绝不转发音频流量）：
-
+随后部署新版 Worker（保留后台变量）：
 ```bash
 cd workers
-npx wrangler login
-npx wrangler deploy
+npx wrangler deploy --keep-vars
 ```
-
-部署拿到 `https://music-cors-proxy.<你的子域>.workers.dev` 后，打开你的 `github.io` 页面：
-- 点击右上角「网络设置」→ 选择 **Cloudflare Worker 代理** → 粘贴 Worker 地址并测试连通性；
-- 或直接通过 URL 参数访问：`https://<user>.github.io/music/?proxy=https://music-cors-proxy.<你的子域>.workers.dev`（会自动记住到 `localStorage`）。

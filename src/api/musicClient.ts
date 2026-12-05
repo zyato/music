@@ -1,11 +1,5 @@
 import type { AppConfig, Artist, PlayUrlResult, Playlist, ProviderId, Song } from '../types/music';
-import { apiFetch, upgradeToHttps } from './transport';
-import {
-  DEFAULT_XOR_KEY,
-  buildEnvelope,
-  decodeResponseBody,
-  encodeRequestBody,
-} from './protocol';
+import { getRpcEndpoint, upgradeToHttps } from './transport';
 
 function anyToString(v: unknown): string {
   if (v === null || v === undefined) return '';
@@ -112,28 +106,18 @@ export function deduplicateSongs(songs: Song[]): Song[] {
 }
 
 export async function requestGatewayEvent<T = Record<string, unknown>>(
-  cfg: AppConfig,
+  _cfg: AppConfig,
   event: string,
   params: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<T> {
-  const base = cfg.baseUrl.replace(/\/+$/, '');
-  const path = (cfg.appRequestPath || '/appRequest').replace(/^\/+/, '');
-  const endpoint = `${base}/${path}`;
-
-  const envelope = buildEnvelope(event, params, {
-    platform: cfg.platform,
-    version: cfg.version,
-  });
-  const encodedBody = encodeRequestBody(envelope, DEFAULT_XOR_KEY);
-
-  const resp = await apiFetch(endpoint, cfg, {
+  const resp = await fetch(getRpcEndpoint(), {
     method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Type': 'application/json',
     },
-    body: encodedBody,
+    body: JSON.stringify({ event, params }),
     signal,
   });
 
@@ -142,8 +126,7 @@ export async function requestGatewayEvent<T = Record<string, unknown>>(
     throw new Error(`API HTTP ${resp.status}: ${rawText.slice(0, 180).trim()}`);
   }
 
-  const plain = decodeResponseBody(rawText, DEFAULT_XOR_KEY);
-  const parsed = JSON.parse(plain) as Record<string, unknown>;
+  const parsed = JSON.parse(rawText) as Record<string, unknown>;
   const resCode = typeof parsed.resCode === 'number' ? parsed.resCode : 0;
   if (resCode !== 0) {
     throw new Error(`接口 ${event} 失败 (resCode=${resCode}): ${String(parsed.resMsg || '未知错误')}`);

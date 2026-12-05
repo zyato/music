@@ -1,12 +1,20 @@
 import { WORKER_PROXY_URL } from '../config/appConfig';
 import type { AppConfig } from '../types/music';
 
-export function buildProxiedUrl(targetUrl: string): string {
+function getGatewayBase(): string {
   const isDev = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
   if (isDev) {
-    return `/__api_proxy__?url=${encodeURIComponent(targetUrl)}`;
+    return '/__api_proxy__';
   }
-  return `${WORKER_PROXY_URL.replace(/\/+$/, '')}/?url=${encodeURIComponent(targetUrl)}`;
+  return WORKER_PROXY_URL.replace(/\/+$/, '');
+}
+
+export function getRpcEndpoint(): string {
+  return `${getGatewayBase()}/rpc`;
+}
+
+export function buildProxiedUrl(targetUrl: string): string {
+  return `${getGatewayBase()}/?url=${encodeURIComponent(targetUrl)}`;
 }
 
 export interface ApiFetchOptions {
@@ -16,7 +24,7 @@ export interface ApiFetchOptions {
   signal?: AbortSignal;
   /**
    * True when the target origin already sends `Access-Control-Allow-Origin: *`
-   * (e.g. m.kuwo.cn, player.zpod.net, cover CDNs) and can bypass the Worker proxy.
+   * (e.g. m.kuwo.cn, cover CDNs) and can bypass the Worker proxy.
    */
   directCorsAllowed?: boolean;
 }

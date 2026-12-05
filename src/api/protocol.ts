@@ -1,11 +1,6 @@
 /**
- * /appRequest gateway protocol implementation (HMAC-SHA256 signing & cyclic XOR+Base64 codec).
- * Uses a self-contained pure-TypeScript SHA-256 / HMAC-SHA256 implementation so signing works
- * identically in HTTPS (GitHub Pages), localhost, LAN HTTP, and Node/Vitest without crypto.subtle constraints.
+ * Pure-TypeScript SHA-256 / HMAC-SHA256, canonical JSON, and cyclic XOR+Base64 codec helpers.
  */
-
-export const DEFAULT_SECRET_KEY = 'vmo_secret_key';
-export const DEFAULT_XOR_KEY = 'S3#89sdhg!Uiq';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8');
@@ -203,7 +198,7 @@ export function formatSignValue(value: unknown): string {
 
 export function computeSignature(
   payload: Record<string, unknown>,
-  secret: string = DEFAULT_SECRET_KEY
+  secret: string
 ): string {
   const keys = Object.keys(payload)
     .filter((k) => {
@@ -235,10 +230,10 @@ export function randomNonceHex(nBytes: number = 16): string {
 export function buildEnvelope(
   event: string,
   params: Record<string, unknown>,
-  options?: {
+  options: {
+    secretKey: string;
     platform?: string;
     version?: string;
-    secretKey?: string;
     requestTime?: number;
     requestNonce?: string;
   }
@@ -246,25 +241,25 @@ export function buildEnvelope(
   const env: Record<string, unknown> = {
     ...params,
     event,
-    platform: options?.platform || 'android',
-    version: options?.version || '4.0.0',
-    requestTime: options?.requestTime ?? Math.floor(Date.now() / 1000),
-    requestNonce: options?.requestNonce ?? randomNonceHex(16),
+    platform: options.platform || 'android',
+    version: options.version || '4.0.0',
+    requestTime: options.requestTime ?? Math.floor(Date.now() / 1000),
+    requestNonce: options.requestNonce ?? randomNonceHex(16),
   };
-  env.signature = computeSignature(env, options?.secretKey || DEFAULT_SECRET_KEY);
+  env.signature = computeSignature(env, options.secretKey);
   return env;
 }
 
 export function encodeRequestBody(
   payload: Record<string, unknown>,
-  xorKey: string = DEFAULT_XOR_KEY
+  xorKey: string
 ): string {
   const raw = textEncoder.encode(JSON.stringify(payload));
   const xored = xorBytes(raw, textEncoder.encode(xorKey));
   return bytesToBase64(xored);
 }
 
-export function decodeResponseBody(rawBase64: string, xorKey: string = DEFAULT_XOR_KEY): string {
+export function decodeResponseBody(rawBase64: string, xorKey: string): string {
   const trimmed = rawBase64.trim();
   if (!trimmed) {
     throw new Error('empty response body');

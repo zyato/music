@@ -67,14 +67,10 @@ export interface ParsedLyricLine {
 }
 
 export interface AppConfig {
-  baseUrl: string;
-  appRequestPath: string;
   providers: ProviderId[];
   defaultProviders: ProviderId[];
   searchLimit: number;
   quality: QualityLevel;
-  platform: string;
-  version: string;
   reducedMotion: boolean;
 }
 

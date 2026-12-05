@@ -1,95 +1,87 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const ALLOWED_PROXY_HOSTS = new Set([
-  'hk.zpod.net',
-  'vip.zpod.net',
-  '8.140.48.234',
-  'music.163.com',
-  'kuwo.cn',
-  'm.kuwo.cn',
-]);
-
 /**
- * Local dev-only CORS relay middleware so `npm run dev` works against upstream
- * API gateways without deploying an external worker first.
- * Not bundled into static dist/ output.
+ * Local dev-only middleware that delegates `/__api_proxy__/*` directly to `workers/cors-proxy.js`
+ * using env vars from `.env.local` (gitignored via `*.local`), so local dev exercises the exact
+ * same /rpc adapter logic as production Cloudflare Workers without storing upstream hosts in git.
  */
-function devProxyPlugin(): Plugin {
+function devGatewayPlugin(env: Record<string, string>): Plugin {
   return {
-    name: 'dev-cors-proxy',
+    name: 'dev-music-gateway',
     configureServer(server) {
       server.middlewares.use('/__api_proxy__', async (req, res) => {
         try {
-          const reqUrl = new URL(req.url || '/', 'http://localhost');
-          const target = reqUrl.searchParams.get('url');
-          if (!target) {
-            res.statusCode = 400;
-            res.end('Missing url query parameter');
-            return;
-          }
-          const parsedTarget = new URL(target);
-          if (
-            (parsedTarget.protocol !== 'https:' && parsedTarget.protocol !== 'http:') ||
-            !ALLOWED_PROXY_HOSTS.has(parsedTarget.hostname)
-          ) {
-            res.statusCode = 403;
-            res.end(`Host not allowed: ${parsedTarget.hostname}`);
-            return;
-          }
+          const workerMod = (await import('./workers/cors-proxy.js')) as {
+            default: { fetch: (r: Request, e: Record<string, string>) => Promise<Response> };
+          };
+
+          const host = req.headers.host || 'localhost:5173';
+          const reqPath = req.url || '/';
+          const syntheticUrl = `http://${host}${reqPath}`;
+          const origin = (req.headers.origin as string) || `http://${host}`;
 
           const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
-          const bodyBuffer = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-
-          const headers: Record<string, string> = {
-            Accept: (req.headers.accept as string) || 'application/json, text/plain, */*',
-            'User-Agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36',
-          };
-          if (req.headers['content-type']) {
-            headers['Content-Type'] = req.headers['content-type'] as string;
-          }
-          if (parsedTarget.hostname.endsWith('kuwo.cn')) {
-            headers['Referer'] = `${parsedTarget.origin}/`;
+          if (req.method !== 'GET' && req.method !== 'HEAD') {
+            for await (const chunk of req) {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            }
           }
 
-          const upstream = await fetch(parsedTarget.toString(), {
+          const headers = new Headers();
+          headers.set('Origin', origin);
+          for (const key of ['accept', 'content-type']) {
+            const val = req.headers[key];
+            if (typeof val === 'string') headers.set(key, val);
+          }
+
+          const webReq = new Request(syntheticUrl, {
             method: req.method || 'GET',
             headers,
-            body: req.method === 'GET' || req.method === 'HEAD' ? undefined : bodyBuffer,
+            body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
           });
 
-          res.statusCode = upstream.status;
-          const ct = upstream.headers.get('content-type');
-          if (ct) {
-            res.setHeader('Content-Type', ct);
-          }
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          const arr = Buffer.from(await upstream.arrayBuffer());
-          res.end(arr);
+          const workerEnv: Record<string, string> = {
+            ALLOWED_ORIGINS: origin,
+            UPSTREAM_GATEWAY: env.UPSTREAM_GATEWAY || '',
+            UPSTREAM_SIGN_KEY: env.UPSTREAM_SIGN_KEY || '',
+            UPSTREAM_XOR_KEY: env.UPSTREAM_XOR_KEY || '',
+          };
+
+          const workerResp = await workerMod.default.fetch(webReq, workerEnv);
+          const bodyBuf = Buffer.from(await workerResp.arrayBuffer());
+
+          res.statusCode = workerResp.status;
+          workerResp.headers.forEach((v, k) => {
+            if (k.toLowerCase() !== 'content-length') {
+              res.setHeader(k, v);
+            }
+          });
+          res.setHeader('Content-Length', String(bodyBuf.length));
+          res.end(bodyBuf);
         } catch (err) {
           res.statusCode = 502;
           res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-          res.end(`Proxy error: ${err instanceof Error ? err.message : String(err)}`);
+          res.end(`Dev gateway error: ${err instanceof Error ? err.message : String(err)}`);
         }
       });
     },
   };
 }
 
-export default defineConfig({
-  // Relative base ensures GitHub Pages works on both root (user.github.io) and subpath (user.github.io/repo/).
-  base: './',
-  plugins: [react(), tailwindcss(), devProxyPlugin()],
-  build: {
-    outDir: 'dist',
-    sourcemap: false,
-  },
-  test: {
-    environment: 'node',
-    include: ['tests/**/*.test.ts'],
-  },
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  return {
+    base: './',
+    plugins: [react(), tailwindcss(), devGatewayPlugin(env)],
+    build: {
+      outDir: 'dist',
+      sourcemap: false,
+    },
+    test: {
+      environment: 'node',
+      include: ['tests/**/*.test.ts'],
+    },
+  };
 });

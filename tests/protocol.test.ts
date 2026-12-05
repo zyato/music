@@ -1,8 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SECRET_KEY,
-  DEFAULT_XOR_KEY,
   buildEnvelope,
   canonicalJson,
   computeSignature,
@@ -10,6 +8,9 @@ import {
   encodeRequestBody,
 } from '../src/api/protocol';
 import { normalizeSong } from '../src/api/musicClient';
+
+const TEST_SECRET = 'unit-test-hmac-secret';
+const TEST_XOR_KEY = 'unit-test-xor-key';
 
 describe('Gateway protocol signing & XOR+Base64 codec', () => {
   it('matches Node crypto HMAC-SHA256 byte-for-byte with Go-compatible canonicalization', () => {
@@ -48,11 +49,11 @@ describe('Gateway protocol signing & XOR+Base64 codec', () => {
       'version=4.0.0',
     ].join('&');
 
-    const expected = createHmac('sha256', DEFAULT_SECRET_KEY)
+    const expected = createHmac('sha256', TEST_SECRET)
       .update(canonical, 'utf8')
       .digest('base64');
 
-    expect(computeSignature(payload)).toBe(expected);
+    expect(computeSignature(payload, TEST_SECRET)).toBe(expected);
   });
 
   it('canonicalizes nested objects with Go HTML escaping and key sorting', () => {
@@ -64,10 +65,14 @@ describe('Gateway protocol signing & XOR+Base64 codec', () => {
     const env = buildEnvelope(
       'Search',
       { key: '晴天 周杰伦', page: 1, pageSize: 10, searchType: 1, provider: 'kuwo' },
-      { requestTime: 1796400000, requestNonce: 'abcdef0123456789abcdef0123456789' }
+      {
+        secretKey: TEST_SECRET,
+        requestTime: 1796400000,
+        requestNonce: 'abcdef0123456789abcdef0123456789',
+      }
     );
-    const encoded = encodeRequestBody(env, DEFAULT_XOR_KEY);
-    const decoded = JSON.parse(decodeResponseBody(encoded, DEFAULT_XOR_KEY)) as Record<
+    const encoded = encodeRequestBody(env, TEST_XOR_KEY);
+    const decoded = JSON.parse(decodeResponseBody(encoded, TEST_XOR_KEY)) as Record<
       string,
       unknown
     >;

@@ -106,7 +106,7 @@ export async function downloadSongWithTags(
       enriched.cover ? downloadCoverBytes(enriched.cover, signal) : Promise.resolve(null),
     ]);
 
-    // 3. Stream audio directly from player.zpod.net (measured live: ACAO: *)
+    // 3. Stream audio directly from the audio CDN (each user uses their own IP)
     emit({
       stage: 'downloading',
       songName: enriched.name || rawSong.name,
