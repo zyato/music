@@ -53,6 +53,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     lyricsLines,
     lyricsIsTimed,
     isLyricsLoading,
+    downloadPromptSong,
     togglePlay,
     seek,
     next,
@@ -154,11 +155,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   useEffect(() => {
     if (!open) return;
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !downloadPromptSong) onClose();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [open, onClose]);
+  }, [open, onClose, downloadPromptSong]);
 
   if (!open || !currentSong) return null;
 
@@ -388,15 +389,15 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             mobileTab === 'cover' ? 'flex' : 'hidden lg:flex'
           }`}
         >
-          <div className={`relative flex items-center justify-center ${lite ? '' : 'pr-6 sm:pr-12'}`}>
+          <div className={`relative flex items-center justify-center ${lite ? '' : 'pr-12 sm:pr-20'}`}>
             {!lite && (
               <div
-                className={`absolute right-0 w-44 h-44 sm:w-64 sm:h-64 rounded-full vinyl-grooves border border-white/15 shadow-2xl shadow-black/80 flex items-center justify-center transition-transform duration-500 ${
-                  isPlaying ? 'translate-x-2' : '-translate-x-4'
+                className={`absolute right-0 w-44 h-44 sm:w-64 sm:h-64 rounded-full border border-white/15 shadow-2xl shadow-black/80 flex items-center justify-center transition-transform duration-500 ${
+                  isPlaying ? 'translate-x-4 sm:translate-x-5' : '-translate-x-2'
                 }`}
               >
                 <div
-                  className="w-full h-full rounded-full flex items-center justify-center animate-vinyl-spin"
+                  className="w-full h-full rounded-full vinyl-grooves flex items-center justify-center animate-vinyl-spin"
                   style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
                 >
                   <div className="relative w-16 h-16 sm:w-24 sm:h-24 rounded-full overflow-hidden border-2 border-zinc-900">

@@ -88,7 +88,7 @@
 }
 
 .animate-vinyl-spin {
-  animation: vinyl-spin 18s linear infinite;
+  animation: vinyl-spin 12s linear infinite;
   will-change: transform;
 }
 
@@ -194,10 +194,20 @@
 .vinyl-grooves {
   background:
     radial-gradient(circle at center, #18181b 0%, #18181b 22%, transparent 22.5%),
+    conic-gradient(
+      from 0deg,
+      rgba(255, 255, 255, 0.16) 0deg,
+      transparent 34deg,
+      transparent 146deg,
+      rgba(255, 255, 255, 0.14) 180deg,
+      transparent 214deg,
+      transparent 326deg,
+      rgba(255, 255, 255, 0.16) 360deg
+    ),
     repeating-radial-gradient(
       circle at center,
-      rgba(255, 255, 255, 0.045) 0px,
-      rgba(255, 255, 255, 0.045) 1px,
+      rgba(255, 255, 255, 0.055) 0px,
+      rgba(255, 255, 255, 0.055) 1px,
       rgba(9, 9, 11, 0.96) 2px,
       rgba(9, 9, 11, 0.96) 4px
     );

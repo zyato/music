@@ -1147,7 +1147,6 @@ const MainShell: React.FC = () => {
         )}
       </main>
 
-      <DownloadQualityModal />
       <DownloadsToast />
       <PlayerBar
         onOpenNowPlaying={() => setNowPlayingOpen(true)}
@@ -1156,6 +1155,7 @@ const MainShell: React.FC = () => {
       <NowPlayingView open={nowPlayingOpen} onClose={() => setNowPlayingOpen(false)} />
       <QueueDrawer open={queueOpen} onClose={() => setQueueOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <DownloadQualityModal />
     </div>
   );
 };
