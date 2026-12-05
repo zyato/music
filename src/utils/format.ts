@@ -35,6 +35,26 @@ export function getProviderMeta(source: string): { label: string; badgeClass: st
         label: '聚合',
         badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
       };
+    case 'tabos_netease':
+      return {
+        label: '网易云 (无损)',
+        badgeClass: 'bg-rose-500/15 text-rose-200 border-rose-500/35',
+      };
+    case 'tabos_qq':
+      return {
+        label: 'QQ 音乐 (无损)',
+        badgeClass: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/35',
+      };
+    case 'tabos_kuwo':
+      return {
+        label: '酷我 (无损)',
+        badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-500/35',
+      };
+    case 'tabos_kugou':
+      return {
+        label: '酷狗 (无损)',
+        badgeClass: 'bg-blue-500/15 text-blue-200 border-blue-500/35',
+      };
     case 'ext_tencent':
       return {
         label: 'QQ 音乐',

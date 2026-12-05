@@ -15,3 +15,4 @@ routes = [
 # - UPSTREAM_SIGN_KEY      (Secret) : 上游签名密钥
 # - UPSTREAM_XOR_KEY       (Secret) : 上游异或密钥
 # - BRIDGE_UPSTREAM_ORIGIN (Secret) : 扩展音源上游根地址（可选 BRIDGE_API_ORIGIN / BRIDGE_CN_ORIGIN / BRIDGE_UPSTREAM_VERSION）
+# - TABOS_UPSTREAM_ORIGIN  (Secret) : 免验证无损聚合音源根地址（/adapter/tabos）

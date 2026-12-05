@@ -1,4 +1,12 @@
-export type BuiltinProviderId = 'kuwo' | 'netease' | 'es' | 'sou';
+export type BuiltinProviderId =
+  | 'kuwo'
+  | 'netease'
+  | 'es'
+  | 'sou'
+  | 'tabos_netease'
+  | 'tabos_qq'
+  | 'tabos_kuwo'
+  | 'tabos_kugou';
 
 export type ExtProviderId =
   | 'ext_tencent'

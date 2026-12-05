@@ -17,6 +17,10 @@ export function getBridgeConfigEndpoint(): string {
   return `${getGatewayBase()}/bridge-config`;
 }
 
+export function getTabosAdapterEndpoint(): string {
+  return `${getGatewayBase()}/adapter/tabos`;
+}
+
 export function buildProxiedUrl(targetUrl: string): string {
   return `${getGatewayBase()}/?url=${encodeURIComponent(targetUrl)}`;
 }

@@ -15,6 +15,10 @@ export const BUILTIN_PROVIDERS: ProviderOption[] = [
   { id: 'netease', label: '网易云', desc: '网易云音乐上游音源', group: 'builtin' },
   { id: 'es', label: 'ES 曲库', desc: '聚合曲库索引源', group: 'builtin' },
   { id: 'sou', label: '聚合源', desc: '备用聚合搜索源', group: 'builtin' },
+  { id: 'tabos_netease', label: '网易云 (无损)', desc: '免验证直连 · 网易云音乐（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_qq', label: 'QQ 音乐 (无损)', desc: '免验证直连 · QQ 音乐（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_kuwo', label: '酷我 (无损)', desc: '免验证直连 · 酷我音乐（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_kugou', label: '酷狗 (无损)', desc: '免验证直连 · 酷狗音乐（支持 FLAC）', group: 'builtin' },
 ];
 
 export const EXT_ACTIVE_PROVIDERS: ProviderOption[] = [
@@ -116,6 +120,10 @@ export function saveConfig(cfg: AppConfig): void {
 }
 
 const EXT_LOSSLESS_SOURCES = new Set([
+  'tabos_netease',
+  'tabos_qq',
+  'tabos_kuwo',
+  'tabos_kugou',
   'ext_cn_netease',
   'ext_netease',
   'ext_joox',

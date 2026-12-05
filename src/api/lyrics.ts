@@ -1,6 +1,7 @@
 import type { AppConfig, LyricPrecision, Song } from '../types/music';
 import { resolveOfficialSource } from './enrich';
 import { getExtLyric, isExtProvider } from './extBridgeSource';
+import { getTabosLyric, isTabosProvider } from './tabosSource';
 import { apiFetch } from './transport';
 import { getGatewayLyric } from './musicClient';
 
@@ -222,6 +223,19 @@ export async function fetchLyrics(
   if (isExtProvider(song.source)) {
     try {
       const raw = await getExtLyric(song, signal);
+      if (raw.trim()) {
+        const best = selectBestLyrics([normalizeNeteaseJsonLines(raw)]);
+        if (best) return best;
+      }
+    } catch {
+      // Fallback to embedded song.lyrics if present
+    }
+    return song.lyrics.trim() ? selectBestLyrics([normalizeNeteaseJsonLines(song.lyrics)]) : '';
+  }
+
+  if (isTabosProvider(song.source)) {
+    try {
+      const raw = await getTabosLyric(song, signal);
       if (raw.trim()) {
         const best = selectBestLyrics([normalizeNeteaseJsonLines(raw)]);
         if (best) return best;

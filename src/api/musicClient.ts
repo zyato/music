@@ -10,6 +10,7 @@ import type {
 import { clampQualityForSource } from '../config/appConfig';
 import { BridgeChallengeError, BridgeNotInstalledError } from './bridgeClient';
 import { getExtPlayUrl, isExtProvider, searchExtSongs } from './extBridgeSource';
+import { getTabosPlayUrl, isTabosProvider, searchTabosSongs } from './tabosSource';
 import { getRpcEndpoint, upgradeToHttps } from './transport';
 
 function anyToString(v: unknown): string {
@@ -164,6 +165,14 @@ export async function searchSongs(
           return {
             provider,
             songs: deduplicateSongs(extSongs),
+            error: null as Error | null,
+          };
+        }
+        if (isTabosProvider(provider)) {
+          const tabosSongs = await searchTabosSongs(cfg, trimmed, provider, page, signal);
+          return {
+            provider,
+            songs: deduplicateSongs(tabosSongs),
             error: null as Error | null,
           };
         }
@@ -434,6 +443,9 @@ export async function getPlayUrl(
   const safeQuality = clampQualityForSource(song.source, quality);
   if (isExtProvider(song.source)) {
     return getExtPlayUrl(song, safeQuality, signal);
+  }
+  if (isTabosProvider(song.source)) {
+    return getTabosPlayUrl(song, safeQuality, signal);
   }
   const res = await requestGatewayEvent<Record<string, unknown>>(
     cfg,

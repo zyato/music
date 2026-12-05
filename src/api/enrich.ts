@@ -1,5 +1,6 @@
 import type { AppConfig, Song } from '../types/music';
 import { getExtPicUrl, isExtProvider } from './extBridgeSource';
+import { isTabosProvider } from './tabosSource';
 import { apiFetch, upgradeToHttps } from './transport';
 import { getSongById } from './musicClient';
 
@@ -201,6 +202,10 @@ export async function enrichSong(
         // Keep best-effort metadata if cover lookup fails
       }
     }
+    return { ...result, enriched: true };
+  }
+
+  if (isTabosProvider(result.source)) {
     return { ...result, enriched: true };
   }
 

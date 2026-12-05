@@ -79,6 +79,7 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
             BRIDGE_API_ORIGIN: env.BRIDGE_API_ORIGIN || '',
             BRIDGE_CN_ORIGIN: env.BRIDGE_CN_ORIGIN || '',
             BRIDGE_UPSTREAM_VERSION: env.BRIDGE_UPSTREAM_VERSION || '',
+            TABOS_UPSTREAM_ORIGIN: env.TABOS_UPSTREAM_ORIGIN || '',
           };
 
           const workerResp = await workerMod.default.fetch(webReq, workerEnv);
