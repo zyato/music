@@ -196,21 +196,180 @@
     radial-gradient(circle at center, #18181b 0%, #18181b 22%, transparent 22.5%),
     conic-gradient(
       from 0deg,
-      rgba(255, 255, 255, 0.16) 0deg,
+      rgba(255, 255, 255, 0.2) 0deg,
       transparent 34deg,
       transparent 146deg,
-      rgba(255, 255, 255, 0.14) 180deg,
+      rgba(255, 255, 255, 0.16) 180deg,
       transparent 214deg,
       transparent 326deg,
-      rgba(255, 255, 255, 0.16) 360deg
+      rgba(255, 255, 255, 0.2) 360deg
     ),
     repeating-radial-gradient(
       circle at center,
-      rgba(255, 255, 255, 0.055) 0px,
-      rgba(255, 255, 255, 0.055) 1px,
+      rgba(255, 255, 255, 0.06) 0px,
+      rgba(255, 255, 255, 0.06) 1px,
       rgba(9, 9, 11, 0.96) 2px,
       rgba(9, 9, 11, 0.96) 4px
     );
+}
+
+/* --- Dynamic NowPlaying Ambient Motion --- */
+@keyframes aurora-drift-1 {
+  0% {
+    transform: translate3d(-6%, -4%, 0) scale(1.22) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(5%, 6%, 0) scale(1.34) rotate(14deg);
+  }
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1.22) rotate(0deg);
+  }
+}
+
+@keyframes aurora-drift-2 {
+  0% {
+    transform: translate3d(6%, 5%, 0) scale(1.28) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-6%, -5%, 0) scale(1.18) rotate(-18deg);
+  }
+  100% {
+    transform: translate3d(6%, 5%, 0) scale(1.28) rotate(0deg);
+  }
+}
+
+@keyframes orb-pulse {
+  0%, 100% {
+    opacity: 0.38;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.68;
+    transform: translate3d(18px, -14px, 0) scale(1.14);
+  }
+}
+
+@keyframes cover-levitate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes sonar-ring {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.58);
+  }
+}
+
+@keyframes track-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-aurora-1 {
+  animation: aurora-drift-1 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-aurora-2 {
+  animation: aurora-drift-2 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-orb-pulse {
+  animation: orb-pulse 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-orb-pulse-slow {
+  animation: orb-pulse 13s ease-in-out 2.5s infinite reverse;
+  will-change: transform, opacity;
+}
+
+.animate-cover-levitate {
+  animation: cover-levitate 5.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-progress-shimmer {
+  animation: progress-shimmer 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-sonar-ring {
+  animation: sonar-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-sonar-ring-delay {
+  animation: sonar-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) 1.1s infinite;
+}
+
+.animate-track-stage-in {
+  animation: track-stage-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aurora-orb-warm {
+  background: radial-gradient(
+    circle at center,
+    rgba(249, 115, 22, 0.32) 0%,
+    rgba(244, 63, 94, 0.16) 42%,
+    transparent 70%
+  );
+}
+
+.aurora-orb-cool {
+  background: radial-gradient(
+    circle at center,
+    rgba(139, 92, 246, 0.3) 0%,
+    rgba(217, 70, 239, 0.14) 44%,
+    transparent 70%
+  );
+}
+
+.cover-aura-glow {
+  background: radial-gradient(
+    circle at center,
+    rgba(249, 115, 22, 0.32) 0%,
+    rgba(244, 63, 94, 0.18) 45%,
+    transparent 72%
+  );
+}
+
+.vinyl-sheen {
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.14) 22deg,
+    rgba(251, 146, 60, 0.14) 40deg,
+    transparent 64deg,
+    transparent 185deg,
+    rgba(244, 114, 182, 0.12) 208deg,
+    rgba(255, 255, 255, 0.13) 226deg,
+    transparent 250deg,
+    transparent 360deg
+  );
 }
 
 .no-scrollbar::-webkit-scrollbar {

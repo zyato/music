@@ -54,6 +54,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
     startDownload,
   } = usePlayer();
 
+  const lite = config.reducedMotion;
   const effectiveDuration = duration || currentSong?.duration || 0;
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
 
@@ -78,9 +79,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
         {/* Interactive glowing progress track across top edge */}
         <div className="relative h-1 w-full bg-white/[0.08] group">
           <div
-            className="h-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-300 shadow-[0_0_12px_rgba(249,115,22,0.7)] transition-[width] duration-150"
+            className="relative h-full overflow-hidden bg-gradient-to-r from-orange-500 via-rose-500 to-amber-300 shadow-[0_0_12px_rgba(249,115,22,0.7)] transition-[width] duration-150"
             style={{ width: `${pct}%` }}
-          />
+          >
+            {!lite && isPlaying && (
+              <div className="absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/60 to-transparent animate-progress-shimmer" />
+            )}
+          </div>
           <input
             type="range"
             min={0}
@@ -104,16 +109,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
               className="relative group shrink-0 disabled:cursor-default"
               title="打开沉浸歌词页"
             >
+              {!lite && currentSong && isPlaying && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-2xl bg-gradient-to-tr from-orange-500/45 via-rose-500/35 to-amber-300/35 blur-md opacity-80"
+                />
+              )}
               <CoverImage
                 src={currentSong?.cover}
                 alt={currentSong?.name || '未播放'}
-                className={`w-10 h-10 sm:w-12 sm:h-12 shadow-lg transition-transform duration-300 ${
+                className={`relative z-10 w-10 h-10 sm:w-12 sm:h-12 shadow-lg transition-transform duration-300 ${
                   currentSong ? 'group-hover:scale-105' : ''
                 }`}
                 roundedClass="rounded-xl"
               />
               {currentSong && (
-                <span className="absolute inset-0 rounded-xl bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                <span className="absolute inset-0 z-20 rounded-xl bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
                   <ChevronUp size={18} />
                 </span>
               )}
@@ -124,6 +135,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
               className={`min-w-0 flex-1 ${currentSong ? 'cursor-pointer group' : ''}`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
+                {!lite && currentSong && isPlaying && (
+                  <span aria-hidden="true" className="inline-flex items-end gap-[2px] h-3 shrink-0 mr-0.5">
+                    <span className="w-[2.5px] h-full rounded-full bg-orange-400 origin-bottom eq-bar-1" />
+                    <span className="w-[2.5px] h-full rounded-full bg-rose-400 origin-bottom eq-bar-2" />
+                    <span className="w-[2.5px] h-full rounded-full bg-amber-300 origin-bottom eq-bar-3" />
+                  </span>
+                )}
                 <span className="truncate text-sm font-semibold text-white group-hover:text-orange-200 transition-colors">
                   {currentSong ? currentSong.name : 'Music'}
                 </span>
