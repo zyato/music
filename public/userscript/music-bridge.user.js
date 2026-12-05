@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Zpod Music Bridge (本地扩展音源桥接)
+// @name         Music Bridge (本地扩展音源桥接)
 // @namespace    https://music.yato.top/
-// @version      1.0.3
+// @version      1.0.4
 // @description  为 Music 播放器提供本地油猴桥接，复用浏览器自身网络与 Cookie 池访问扩展音源及跨域音频下载。
 // @author       Music
 // @match        https://music.yato.top/*
@@ -27,8 +27,8 @@
 (function () {
   'use strict';
 
-  const CHANNEL = 'ZPOD_MUSIC_BRIDGE';
-  const VERSION = '1.0.3';
+  const CHANNEL = 'YATO_MUSIC_BRIDGE';
+  const VERSION = '1.0.4';
   const CAPABILITIES = ['http', 'binary', 'ext'];
   const activeRequests = new Map();
   const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -36,7 +36,7 @@
   function markDomReady() {
     try {
       if (document && document.documentElement) {
-        document.documentElement.dataset.zpodMusicBridge = VERSION;
+        document.documentElement.dataset.yatoMusicBridge = VERSION;
       }
     } catch {
       // ignore
@@ -53,7 +53,7 @@
         pageWindow.postMessage(message, targetOrigin);
       }
     } catch (err) {
-      console.error('[ZpodMusicBridge] postMessage failed:', err);
+      console.error('[MusicBridge] postMessage failed:', err);
     }
   }
 

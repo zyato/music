@@ -11,36 +11,32 @@ export interface ProviderOption {
 }
 
 export const BUILTIN_PROVIDERS: ProviderOption[] = [
-  { id: 'kuwo', label: '酷我', desc: '酷我音乐上游音源', group: 'builtin' },
-  { id: 'netease', label: '网易云', desc: '网易云音乐上游音源', group: 'builtin' },
-  { id: 'es', label: 'ES 曲库', desc: '聚合曲库索引源', group: 'builtin' },
-  { id: 'sou', label: '聚合源', desc: '备用聚合搜索源', group: 'builtin' },
-  { id: 'tabos_netease', label: '网易云 (无损)', desc: '免验证直连 · 网易云音乐（支持 FLAC）', group: 'builtin' },
-  { id: 'tabos_qq', label: 'QQ 音乐 (无损)', desc: '免验证直连 · QQ 音乐（支持 FLAC）', group: 'builtin' },
-  { id: 'tabos_kuwo', label: '酷我 (无损)', desc: '免验证直连 · 酷我音乐（支持 FLAC）', group: 'builtin' },
-  { id: 'tabos_kugou', label: '酷狗 (无损)', desc: '免验证直连 · 酷狗音乐（支持 FLAC）', group: 'builtin' },
+  { id: 'kuwo', label: '渴望-zp', desc: '渴望上游音源 (zp)', group: 'builtin' },
+  { id: 'netease', label: '婉约-zp', desc: '婉约上游音源 (zp)', group: 'builtin' },
+  { id: 'es', label: 'ES-zp', desc: 'ES 聚合索引源 (zp)', group: 'builtin' },
+  { id: 'tabos_netease', label: '婉约-ip', desc: '免验证直连 · 婉约（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_qq', label: '清泉-ip', desc: '免验证直连 · 清泉（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_kuwo', label: '渴望-ip', desc: '免验证直连 · 渴望（支持 FLAC）', group: 'builtin' },
+  { id: 'tabos_kugou', label: '空港-ip', desc: '免验证直连 · 空港（支持 FLAC）', group: 'builtin' },
 ];
 
 export const EXT_ACTIVE_PROVIDERS: ProviderOption[] = [
-  { id: 'ext_cn_netease', label: '网易云 (国内拓展)', desc: '国内扩展音源 · 网易云音乐（免翻墙）', group: 'bridge' },
-  { id: 'ext_cn_embeat', label: 'Embeat (国内拓展)', desc: '国内扩展音源 · Embeat（免翻墙）', group: 'bridge' },
-  { id: 'ext_netease', label: '网易云 (扩展)', desc: '扩展音源 · 网易云音乐', group: 'bridge' },
-  { id: 'ext_joox', label: 'JOOX', desc: '扩展音源 · JOOX', group: 'bridge' },
-  { id: 'ext_ytmusic', label: 'YouTube Music', desc: '扩展音源 · YouTube Music', group: 'bridge' },
-  { id: 'ext_embeat', label: 'Embeat', desc: '扩展音源 · Embeat', group: 'bridge' },
-  { id: 'ext_bilibili', label: 'Bilibili', desc: '扩展音源 · B 站音频', group: 'bridge' },
+  { id: 'ext_cn_netease', label: '婉约-gdcn', desc: '国内扩展音源 · 婉约（免翻墙）', group: 'bridge' },
+  { id: 'ext_cn_embeat', label: 'Embeat-gdcn', desc: '国内扩展音源 · Embeat（免翻墙）', group: 'bridge' },
+  { id: 'ext_netease', label: '婉约-gdos', desc: '海外扩展音源 · 婉约', group: 'bridge' },
+  { id: 'ext_joox', label: 'JooX-gdos', desc: '海外扩展音源 · JooX', group: 'bridge' },
+  { id: 'ext_ytmusic', label: 'YTM-gdos', desc: '海外扩展音源 · YTM', group: 'bridge' },
+  { id: 'ext_embeat', label: 'Embeat-gdos', desc: '海外扩展音源 · Embeat', group: 'bridge' },
+  { id: 'ext_bilibili', label: 'Bilibili-gdos', desc: '海外扩展音源 · Bilibili', group: 'bridge' },
 ];
 
 export const EXT_INACTIVE_PROVIDERS: ProviderOption[] = [
-  { id: 'ext_tencent', label: 'QQ 音乐', desc: '扩展音源 · QQ 音乐（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_kuwo', label: '酷我 (扩展)', desc: '扩展音源 · 酷我音乐（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_kugou', label: '酷狗', desc: '扩展音源 · 酷狗音乐（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_migu', label: '咪咕', desc: '扩展音源 · 咪咕音乐（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_baidu', label: '百度/千千', desc: '扩展音源 · 千千音乐（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_tidal', label: 'TIDAL', desc: '扩展音源 · TIDAL Hi-Fi（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_qobuz', label: 'Qobuz', desc: '扩展音源 · Qobuz Hi-Res（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_apple', label: 'Apple Music', desc: '扩展音源 · Apple Music（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_deezer', label: 'Deezer', desc: '扩展音源 · Deezer（暂失效）', group: 'bridge', inactive: true },
+  { id: 'sou', label: '聚合-zp', desc: '聚合上游音源（暂失效）', group: 'builtin', inactive: true },
+  { id: 'ext_tencent', label: '清泉-gdos', desc: '扩展音源 · 清泉（暂失效）', group: 'bridge', inactive: true },
+  { id: 'ext_kuwo', label: '渴望-gdos', desc: '扩展音源 · 渴望（暂失效）', group: 'bridge', inactive: true },
+  { id: 'ext_kugou', label: '空港-gdos', desc: '扩展音源 · 空港（暂失效）', group: 'bridge', inactive: true },
+  { id: 'ext_migu', label: '蘑菇-gdos', desc: '扩展音源 · 蘑菇（暂失效）', group: 'bridge', inactive: true },
+  { id: 'ext_apple', label: 'AM-gdos', desc: '扩展音源 · AM（暂失效）', group: 'bridge', inactive: true },
 ];
 
 export const EXT_PROVIDERS: ProviderOption[] = [...EXT_ACTIVE_PROVIDERS, ...EXT_INACTIVE_PROVIDERS];
@@ -129,7 +125,6 @@ const EXT_LOSSLESS_SOURCES = new Set([
   'ext_joox',
   'ext_tencent',
   'ext_kuwo',
-  'ext_qobuz',
 ]);
 
 const EXT_STANDARD_ONLY_SOURCES = new Set(['ext_ytmusic', 'ext_bilibili']);

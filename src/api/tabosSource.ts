@@ -4,6 +4,85 @@ import { getTabosAdapterEndpoint, upgradeToHttps } from './transport';
 export type TabosUpstreamSource = 'netease' | 'qq' | 'kuwo' | 'kugou';
 
 const TABOS_SOURCE_SET = new Set<TabosUpstreamSource>(['netease', 'qq', 'kuwo', 'kugou']);
+const UNPLAYABLE_FORMATS = new Set(['mgg', 'mflac', 'qmc', 'qmc0', 'qmc3', 'qmcflac', 'ncm', 'kgm', 'kwm', 'vpr']);
+const UNPLAYABLE_URL_RE = /\.(?:mgg|mflac|qmc\d*|qmcflac|ncm|kgm|kwm|vpr)(?:$|\?)/i;
+const KUWO_INFO_ENDPOINT = 'https://m.kuwo.cn/newh5app/wapi/api/www/music/musicInfo';
+
+export function isPlayableTabosAudio(format: string, url: string, encrypted = false): boolean {
+  if (encrypted) return false;
+  const fmt = (format || '').trim().toLowerCase();
+  if (fmt && UNPLAYABLE_FORMATS.has(fmt)) return false;
+  if (UNPLAYABLE_URL_RE.test((url || '').trim())) return false;
+  return Boolean((url || '').trim());
+}
+
+function normalizeMatchText(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]|【[^】]*】/g, ' ')
+    .replace(/[\s\-_·•.'"!！?？,，、&＆/\\:：]+/g, '')
+    .trim();
+}
+
+function extractArtistTokens(raw: string): string[] {
+  const parts = (raw || '')
+    .split(/[/、,&＆，,]+/)
+    .map((p) => normalizeMatchText(p))
+    .filter(Boolean);
+  return Array.from(new Set(parts));
+}
+
+export function isCrossSourceMatchValid(
+  expected: { name: string; artist: string; duration: number },
+  actual: { name: string; artist: string; duration: number }
+): boolean {
+  const expName = normalizeMatchText(expected.name);
+  const actName = normalizeMatchText(actual.name);
+  if (expName && actName && !expName.includes(actName) && !actName.includes(expName)) {
+    return false;
+  }
+
+  const expArtists = extractArtistTokens(expected.artist);
+  const actArtists = extractArtistTokens(actual.artist);
+  if (expArtists.length > 0 && actArtists.length > 0) {
+    const artistMatched = expArtists.some((ea) =>
+      actArtists.some((aa) => ea === aa || ea.includes(aa) || aa.includes(ea))
+    );
+    if (!artistMatched) return false;
+  }
+
+  if (expected.duration > 0 && actual.duration > 0) {
+    if (Math.abs(expected.duration - actual.duration) > 15) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+async function fetchKuwoTrackMeta(
+  mid: string,
+  signal?: AbortSignal
+): Promise<{ name: string; artist: string; duration: number } | null> {
+  if (!mid) return null;
+  try {
+    const resp = await fetch(`${KUWO_INFO_ENDPOINT}?mid=${encodeURIComponent(mid)}`, { signal });
+    if (!resp.ok) return null;
+    const payload = (await resp.json()) as {
+      data?: { name?: string; artist?: string; duration?: number };
+    };
+    const d = payload.data;
+    if (!d || (!d.name && !d.artist)) return null;
+    return {
+      name: String(d.name ?? '').trim(),
+      artist: String(d.artist ?? '').trim(),
+      duration: typeof d.duration === 'number' && Number.isFinite(d.duration) ? d.duration : 0,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    return null;
+  }
+}
 
 export function isTabosProvider(provider: string): boolean {
   return typeof provider === 'string' && provider.toLowerCase().startsWith('tabos_');
@@ -272,11 +351,28 @@ export async function getTabosPlayUrl(
         signal
       );
       const d = res.data || {};
+      const resolvedProvider = String(d.provider ?? '').trim().toLowerCase();
+      const resolvedSongId = String(d.songId ?? d.song_id ?? '').trim();
+      if (source !== 'kuwo' && resolvedProvider === 'kuwo' && resolvedSongId) {
+        const kuwoMeta = await fetchKuwoTrackMeta(resolvedSongId, signal);
+        if (
+          kuwoMeta &&
+          !isCrossSourceMatchValid(
+            { name: song.name, artist: song.artist, duration: song.duration || 0 },
+            kuwoMeta
+          )
+        ) {
+          throw new Error(
+            `上游跨源匹配异常（实际返回「${kuwoMeta.name} - ${kuwoMeta.artist}」），已拦截错误音频`
+          );
+        }
+      }
       const rawUrl = String(d.url ?? d.main ?? d.main_url ?? d.backup ?? d.backup_url ?? '').trim();
-      if (rawUrl) {
+      const format = String(d.format ?? '');
+      const encrypted = Boolean(d.encrypted);
+      if (isPlayableTabosAudio(format, rawUrl, encrypted)) {
         const grantedCode = String(d.quality ?? qCode);
         const bitrateKbps = Number(d.bitrateKbps ?? d.bitrate ?? 0) || 0;
-        const format = String(d.format ?? '');
         const fileSize = Math.max(0, Math.round(Number(d.size ?? 0) || 0));
         return {
           url: upgradeToHttps(rawUrl),
@@ -284,8 +380,14 @@ export async function getTabosPlayUrl(
           fileSize,
         };
       }
+      if (rawUrl) {
+        lastError = new Error(`该音质返回加密格式 (${format || 'encrypted'})，浏览器不支持直接播放`);
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (err instanceof Error && err.message.includes('跨源匹配异常')) {
+        throw err;
+      }
       lastError = err instanceof Error ? err : new Error(String(err));
     }
   }

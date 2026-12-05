@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export const BRIDGE_CHANNEL = 'ZPOD_MUSIC_BRIDGE';
+export const BRIDGE_CHANNEL = 'YATO_MUSIC_BRIDGE';
 export const BRIDGE_SCRIPT_PATH = './userscript/music-bridge.user.js';
 
 export interface BridgeStatus {
@@ -79,7 +79,7 @@ function postBridgeMessage(payload: Record<string, unknown>) {
 
 function syncFromDomMarker() {
   if (typeof document === 'undefined') return;
-  const ver = document.documentElement?.dataset?.zpodMusicBridge;
+  const ver = document.documentElement?.dataset?.yatoMusicBridge;
   if (ver && !statusState.connected) {
     statusState = {
       connected: true,

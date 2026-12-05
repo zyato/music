@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   convertTabosLyricToLrc,
   getTabosUpstreamSource,
+  isCrossSourceMatchValid,
+  isPlayableTabosAudio,
   isTabosProvider,
   mapQualityToTabosCodes,
   mapTabosQualityToLevel,
@@ -73,5 +75,44 @@ describe('tabosSource helpers', () => {
       },
     });
     expect(lrc).toBe('[00:01.20]<00:01.20>故<00:01.50>事\n[00:05.00]的小黄花');
+  });
+
+  it('rejects encrypted/unplayable formats like mgg so quality fallback can degrade to mp3', () => {
+    expect(isPlayableTabosAudio('mgg', 'https://kw-er.kuwo.cn/track/O8M1000x7h.mgg', false)).toBe(false);
+    expect(isPlayableTabosAudio('mflac', 'https://example.com/a.mflac', false)).toBe(false);
+    expect(isPlayableTabosAudio('mp3', 'https://example.com/a.mp3', true)).toBe(false);
+    expect(isPlayableTabosAudio('mp3', 'https://kw-er.kuwo.cn/track/M500000x7h.mp3', false)).toBe(true);
+    expect(isPlayableTabosAudio('flac', 'https://kw-er.kuwo.cn/track/F000000.flac', false)).toBe(true);
+  });
+
+  it('rejects cross-source mismatches and accepts valid matches', () => {
+    // Real mismatch case: 银河快递 - 念念 (227s) mismatched to 许明明 - 念念 (206s)
+    expect(
+      isCrossSourceMatchValid(
+        { name: '念念', artist: '银河快递', duration: 227 },
+        { name: '念念', artist: '许明明', duration: 206 }
+      )
+    ).toBe(false);
+    // Valid match with English alias in parentheses
+    expect(
+      isCrossSourceMatchValid(
+        { name: '念念', artist: '银河快递 (Galaxy Express)', duration: 229 },
+        { name: '念念', artist: '银河快递', duration: 227 }
+      )
+    ).toBe(true);
+    // Valid match for 周杰伦 - 晴天
+    expect(
+      isCrossSourceMatchValid(
+        { name: '晴天', artist: '周杰伦', duration: 269 },
+        { name: '晴天', artist: '周杰伦', duration: 269 }
+      )
+    ).toBe(true);
+    // Duration mismatch beyond 15s (e.g., snippet vs full version)
+    expect(
+      isCrossSourceMatchValid(
+        { name: '晴天', artist: '周杰伦', duration: 269 },
+        { name: '晴天', artist: '周杰伦', duration: 120 }
+      )
+    ).toBe(false);
   });
 });

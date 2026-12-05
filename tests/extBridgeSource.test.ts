@@ -23,14 +23,18 @@ import {
 import { getProviderMeta } from '../src/utils/format';
 
 describe('Extended bridge source adapter & helpers', () => {
-  it('partitions 7 active and 9 inactive extended providers and routes domestic/api origins', () => {
+  it('partitions 7 active extended providers and 6 inactive providers and routes domestic/api origins', () => {
     expect(EXT_ACTIVE_PROVIDERS.length).toBe(7);
-    expect(EXT_INACTIVE_PROVIDERS.length).toBe(9);
-    expect(EXT_PROVIDERS.length).toBe(16);
+    expect(EXT_INACTIVE_PROVIDERS.length).toBe(6);
+    expect(EXT_PROVIDERS.length).toBe(13);
     for (const p of EXT_PROVIDERS) {
-      expect(isExtProvider(p.id)).toBe(true);
-      const expectedUpstream = p.id.startsWith('ext_cn_') ? p.id.slice(7) : p.id.slice(4);
-      expect(getExtUpstreamSource(p.id)).toBe(expectedUpstream);
+      if (p.group === 'bridge') {
+        expect(isExtProvider(p.id)).toBe(true);
+        const expectedUpstream = p.id.startsWith('ext_cn_') ? p.id.slice(7) : p.id.slice(4);
+        expect(getExtUpstreamSource(p.id)).toBe(expectedUpstream);
+      } else {
+        expect(isExtProvider(p.id)).toBe(false);
+      }
       expect(ALL_PROVIDERS.some((all) => all.id === p.id)).toBe(true);
       expect(getProviderMeta(p.id).label).not.toBe(p.id);
     }
