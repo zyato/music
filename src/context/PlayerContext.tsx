@@ -127,7 +127,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Initialize single persistent Audio instance
   useEffect(() => {
     const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
     audio.preload = 'auto';
     audio.volume = volume;
     audioRef.current = audio;
