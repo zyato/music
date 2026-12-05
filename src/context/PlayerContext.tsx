@@ -39,6 +39,9 @@ interface PlayerContextValue {
   lyricsIsWordTimed: boolean;
   lyricsPrecision: LyricPrecision;
   isLyricsLoading: boolean;
+  lyricOffset: number;
+  adjustLyricOffset: (deltaSeconds: number) => void;
+  resetLyricOffset: () => void;
   downloads: DownloadProgress[];
   downloadPromptSong: Song | null;
   playSong: (song: Song, replaceQueue?: boolean) => void;
@@ -90,10 +93,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [lyricsRaw, setLyricsRaw] = useState<string>('');
   const [isLyricsLoading, setIsLyricsLoading] = useState<boolean>(false);
+  const [lyricOffset, setLyricOffset] = useState<number>(0);
   const [downloadsMap, setDownloadsMap] = useState<Record<string, DownloadProgress>>({});
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadSeqRef = useRef<number>(0);
+  const lastOffsetSongKeyRef = useRef<string>('');
   const abortRef = useRef<AbortController | null>(null);
   const configRef = useRef<AppConfig>(config);
   const queueRef = useRef<Song[]>(queue);
@@ -180,6 +185,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setGrantedQuality(0);
       setLyricsRaw(targetSong.lyrics || '');
       setIsLyricsLoading(true);
+
+      const targetKey = songIdentityKey(targetSong);
+      if (targetKey !== lastOffsetSongKeyRef.current) {
+        lastOffsetSongKeyRef.current = targetKey;
+        setLyricOffset(0);
+      }
 
       audio.pause();
       audio.removeAttribute('src');
@@ -359,6 +370,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const removeFromQueue = useCallback((index: number) => {
+    if (index === currentIndexRef.current) {
+      lastOffsetSongKeyRef.current = '';
+      setLyricOffset(0);
+    }
     setQueue((prev) => {
       if (index < 0 || index >= prev.length) return prev;
       const copy = [...prev];
@@ -384,7 +399,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCurrentTime(0);
     setDuration(0);
     setLyricsRaw('');
+    setLyricOffset(0);
+    lastOffsetSongKeyRef.current = '';
     setTrackError(null);
+  }, []);
+
+  const adjustLyricOffset = useCallback((deltaSeconds: number) => {
+    setLyricOffset((prev) => {
+      const nextVal = Math.max(-30, Math.min(30, prev + deltaSeconds));
+      return Math.round(nextVal * 10) / 10;
+    });
+  }, []);
+
+  const resetLyricOffset = useCallback(() => {
+    setLyricOffset(0);
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -532,6 +560,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     lyricsIsWordTimed: parsedLyrics.isWordTimed,
     lyricsPrecision,
     isLyricsLoading,
+    lyricOffset,
+    adjustLyricOffset,
+    resetLyricOffset,
     downloads,
     downloadPromptSong,
     playSong,

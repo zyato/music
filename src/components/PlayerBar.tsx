@@ -43,6 +43,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
     playMode,
     lyricsLines,
     lyricsIsTimed,
+    lyricOffset,
     togglePlay,
     seek,
     next,
@@ -60,9 +61,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
 
   const activeLyricText = useMemo(() => {
     if (!lyricsIsTimed || lyricsLines.length === 0) return '';
-    const idx = findActiveLyricIndex(lyricsLines, currentTime);
+    const idx = findActiveLyricIndex(lyricsLines, currentTime + lyricOffset);
     return idx >= 0 ? lyricsLines[idx].text : '';
-  }, [lyricsIsTimed, lyricsLines, currentTime]);
+  }, [lyricsIsTimed, lyricsLines, currentTime, lyricOffset]);
 
   const modeLabel =
     playMode === 'loop'

@@ -50,6 +50,9 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     lyricsLines,
     lyricsIsTimed,
     isLyricsLoading,
+    lyricOffset,
+    adjustLyricOffset,
+    resetLyricOffset,
     downloadPromptSong,
     togglePlay,
     seek,
@@ -67,9 +70,34 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   const scrollTimerRef = useRef<number | null>(null);
   const coverCardRef = useRef<HTMLDivElement | null>(null);
   const coverGlareRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const animateDrawerOnOpenRef = useRef(false);
+  const lastSongKeyRef = useRef('');
+  const animateTrackInRef = useRef(false);
   const [userScrolling, setUserScrolling] = useState(false);
   const [smoothTime, setSmoothTime] = useState(currentTime);
   const [mobileTab, setMobileTab] = useState<'cover' | 'lyrics'>('cover');
+
+  const songKey = currentSong ? `${currentSong.source}-${currentSong.id}-${currentSong.name}` : '';
+
+  // Only animate drawer/stage entrance on actual open or track change, never when toggling lite <-> dynamic
+  if (lite) {
+    animateDrawerOnOpenRef.current = false;
+    animateTrackInRef.current = false;
+  } else {
+    if (open && !wasOpenRef.current) {
+      animateDrawerOnOpenRef.current = true;
+    } else if (!open) {
+      animateDrawerOnOpenRef.current = false;
+    }
+    if (songKey && songKey !== lastSongKeyRef.current) {
+      animateTrackInRef.current = true;
+    }
+  }
+  wasOpenRef.current = open;
+  if (songKey) {
+    lastSongKeyRef.current = songKey;
+  }
 
   // Throttled ~15fps sync in dynamic mode; zero rAF loop in lightweight mode
   useEffect(() => {
@@ -90,13 +118,14 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   }, [open, isPlaying, lite, currentTime, getPreciseTime]);
 
   const activeTime = lite ? currentTime : smoothTime;
+  const effectiveLyricTime = activeTime + lyricOffset;
 
   const activeIdx = useMemo(
-    () => (lyricsIsTimed ? findActiveLyricIndex(lyricsLines, activeTime) : -1),
-    [lyricsIsTimed, lyricsLines, activeTime]
+    () => (lyricsIsTimed ? findActiveLyricIndex(lyricsLines, effectiveLyricTime) : -1),
+    [lyricsIsTimed, lyricsLines, effectiveLyricTime]
   );
 
-  // Smooth cubic ease-out scroll (instant jump in lightweight mode)
+  // Smooth cubic ease-out scroll in both dynamic and lightweight modes (runs only on line change)
   const glideScrollTo = useCallback(
     (targetTop: number) => {
       const box = containerRef.current;
@@ -107,16 +136,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       }
 
       const clampedTarget = Math.max(0, Math.min(targetTop, box.scrollHeight - box.clientHeight));
-      if (lite) {
-        box.scrollTop = clampedTarget;
-        return;
-      }
-
       const startTop = box.scrollTop;
       const delta = clampedTarget - startTop;
       if (Math.abs(delta) < 1.5) return;
 
-      const durationMs = 520;
+      const durationMs = lite ? 380 : 500;
       const startTime = performance.now();
 
       const step = (now: number) => {
@@ -220,7 +244,10 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       ? lyricsLines[activeIdx + 1]?.text || ''
       : '';
 
-  const songKey = `${currentSong.source}-${currentSong.id}-${currentSong.name}`;
+  const offsetLabel =
+    lyricOffset === 0
+      ? '同步'
+      : `${lyricOffset > 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`;
 
   const controlsBlock = (
     <div className="w-full max-w-md mx-auto space-y-3 sm:space-y-4">
@@ -378,7 +405,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   return (
     <div
       className={`fixed inset-0 z-50 h-[100dvh] flex flex-col bg-[#060609] overflow-hidden safe-top ${
-        lite ? '' : 'animate-drawer-up'
+        animateDrawerOnOpenRef.current ? 'animate-drawer-up' : ''
       }`}
     >
       {/* GPU-Friendly Dynamic Ambient Backdrop (Static cached cover blur + zero-blur radial aurora orbs) */}
@@ -491,7 +518,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           key={songKey}
           className={`lg:col-span-5 flex-col items-center justify-center gap-4 sm:gap-5 min-h-0 ${
             mobileTab === 'cover' ? 'flex' : 'hidden lg:flex'
-          } ${!lite ? 'animate-track-stage-in' : ''}`}
+          } ${animateTrackInRef.current ? 'animate-track-stage-in' : ''}`}
         >
           {/* Album Art + Vinyl + Tonearm + Radial Spectrum Stage */}
           <div className={`relative flex items-center justify-center ${lite ? '' : 'pr-12 sm:pr-20 py-2'}`}>
@@ -757,26 +784,26 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                   if (lyricsIsTimed && activeIdx >= 0) {
                     if (isActive) {
                       opacity = 1;
-                      scale = lite ? 1 : 1.04;
+                      scale = 1.06;
                     } else if (userScrolling) {
                       opacity = 0.72;
-                      scale = 0.98;
+                      scale = 0.92;
                     } else if (dist === 1) {
                       opacity = 0.54;
-                      scale = lite ? 1 : 0.97;
+                      scale = 0.9;
                     } else if (dist === 2) {
                       opacity = 0.34;
-                      scale = lite ? 1 : 0.94;
+                      scale = 0.87;
                     } else {
-                      opacity = 0.19;
-                      scale = lite ? 1 : 0.91;
+                      opacity = 0.2;
+                      scale = 0.85;
                     }
                   }
 
                   const lineDur = Math.max(0.25, line.endTime - line.time);
                   const linePct =
                     !lite && isActive
-                      ? Math.max(0, Math.min(100, ((activeTime - line.time) / lineDur) * 100))
+                      ? Math.max(0, Math.min(100, ((effectiveLyricTime - line.time) / lineDur) * 100))
                       : 0;
 
                   return (
@@ -789,20 +816,17 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                       disabled={!lyricsIsTimed}
                       onClick={() => {
                         if (lyricsIsTimed) {
+                          const targetAudioTime = Math.max(0, line.time - lyricOffset);
                           setUserScrolling(false);
-                          setSmoothTime(line.time);
-                          seek(line.time);
+                          setSmoothTime(targetAudioTime);
+                          seek(targetAudioTime);
                         }
                       }}
                       style={{
                         opacity,
                         transform: scale === 1 ? undefined : `scale(${scale})`,
                       }}
-                      className={`group/line relative block w-full text-center lg:text-left rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 origin-center lg:origin-left ${
-                        lite
-                          ? ''
-                          : 'transition-[transform,opacity,background-color] duration-300 ease-out'
-                      } ${
+                      className={`group/line relative block w-full text-center lg:text-left rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 origin-center lg:origin-left transition-[transform,opacity,background-color] duration-300 ease-out ${
                         !lite && isActive
                           ? 'bg-white/[0.055] ring-1 ring-white/[0.09]'
                           : ''
@@ -827,12 +851,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                       )}
 
                       {!lite && isActive && line.words && line.words.length > 0 ? (
-                        <span className="inline-flex flex-wrap justify-center lg:justify-start text-xl sm:text-3xl font-bold leading-snug tracking-tight sm:pr-14">
+                        <span className="inline-flex flex-wrap justify-center lg:justify-start text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14">
                           {line.words.map((w, wi) => {
                             const wDur = Math.max(0.08, w.endTime - w.time);
                             const wPct = Math.max(
                               0,
-                              Math.min(100, ((activeTime - w.time) / wDur) * 100)
+                              Math.min(100, ((effectiveLyricTime - w.time) / wDur) * 100)
                             );
                             const isWordSinging = wPct > 0 && wPct < 100;
                             return (
@@ -851,7 +875,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                         </span>
                       ) : !lite && isActive ? (
                         <span
-                          className="lyric-sweep-text inline-block text-xl sm:text-3xl font-bold leading-snug tracking-tight sm:pr-14"
+                          className="lyric-sweep-text inline-block text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14"
                           style={{
                             backgroundImage: `linear-gradient(90deg, #ffffff 0%, #fed7aa ${linePct}%, rgba(255,255,255,0.42) ${linePct}%)`,
                           }}
@@ -859,11 +883,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                           {line.text}
                         </span>
                       ) : isActive ? (
-                        <span className="block text-xl sm:text-3xl font-bold text-orange-300 leading-snug sm:pr-14">
+                        <span className="block text-lg sm:text-2xl font-bold text-orange-300 leading-snug tracking-tight sm:pr-14">
                           {line.text}
                         </span>
                       ) : (
-                        <span className="block text-base sm:text-xl font-semibold text-white/90 leading-relaxed sm:pr-14">
+                        <span className="block text-lg sm:text-2xl font-bold text-white/90 leading-snug tracking-tight sm:pr-14">
                           {line.text}
                         </span>
                       )}
@@ -873,6 +897,41 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
               </>
             )}
           </div>
+
+          {/* Floating Lyric Timing Offset Controls (session-only; kept on single-track loop, reset on track switch) */}
+          {lyricsIsTimed && lyricsLines.length > 0 && (
+            <div className="absolute right-2 sm:right-6 bottom-2.5 sm:bottom-5 z-20 inline-flex items-center gap-0.5 p-1 rounded-full bg-zinc-950/85 border border-white/12 shadow-lg shadow-black/40 text-xs">
+              <button
+                type="button"
+                onClick={() => adjustLyricOffset(-0.5)}
+                title="歌词延后 0.5 秒（当前歌词太快时点击）"
+                className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium"
+              >
+                -0.5s
+              </button>
+              <button
+                type="button"
+                onClick={resetLyricOffset}
+                disabled={lyricOffset === 0}
+                title={lyricOffset === 0 ? '歌词已同步' : '点击重置歌词进度偏移'}
+                className={`min-w-[48px] px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
+                  lyricOffset !== 0
+                    ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/30 cursor-pointer'
+                    : 'text-zinc-400 cursor-default'
+                }`}
+              >
+                {offsetLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustLyricOffset(0.5)}
+                title="歌词提前 0.5 秒（当前歌词太慢时点击）"
+                className="px-2.5 py-1 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 active:scale-95 transition-all tabular-nums font-medium"
+              >
+                +0.5s
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
