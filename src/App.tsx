@@ -143,6 +143,17 @@ const MainShell: React.FC = () => {
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const next = window.scrollY > 12;
+      setHeaderScrolled((prev) => (prev === next ? prev : next));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -443,8 +454,14 @@ const MainShell: React.FC = () => {
         lite ? 'bg-[#07070a] perf-lite' : 'aurora-bg'
       }`}
     >
-      {/* Minimal Glass Navbar */}
-      <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#07070a]/85 backdrop-blur-md safe-top">
+      {/* Minimal Glass Navbar (transparent at top so aurora backdrop stays seamless) */}
+      <header
+        className={`sticky top-0 z-20 border-b transition-colors duration-200 safe-top ${
+          headerScrolled
+            ? 'border-white/[0.06] bg-[#07070a]/75 backdrop-blur-md'
+            : 'border-transparent bg-transparent'
+        }`}
+      >
         <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
           <button
             type="button"

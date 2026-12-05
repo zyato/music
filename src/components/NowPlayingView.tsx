@@ -21,12 +21,138 @@ import { getQualityLabel } from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
 import { formatTime, getProviderMeta } from '../utils/format';
 import { findActiveLyricIndex } from '../utils/lrcParser';
+import type { ParsedLyricLine } from '../types/music';
 import { CoverImage } from './CoverImage';
+import runningDogGif from '../assets/running-dog.gif';
+import runningDogStill from '../assets/running-dog-still.png';
 import {
   AmbientParticlesCanvas,
   RadialSpectrumCanvas,
   SpectrumWaveBar,
 } from './DynamicStageCanvas';
+
+const WORD_SWEEP_BG =
+  'linear-gradient(90deg, #ffffff 0%, #fdba74 50%, rgba(255,255,255,0.34) 50%, rgba(255,255,255,0.34) 100%)';
+const LINE_SWEEP_BG =
+  'linear-gradient(90deg, #ffffff 0%, #fed7aa 50%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0.42) 100%)';
+
+interface LyricLineRowProps {
+  index: number;
+  line: ParsedLyricLine;
+  isActive: boolean;
+  opacity: number;
+  scale: number;
+  lite: boolean;
+  lyricsIsTimed: boolean;
+  /** Only passed for the single active line so non-active rows stay memoized at 0 re-renders */
+  activeLyricTime: number | null;
+  onSelectLine: (lineTime: number) => void;
+  setRowRef: (index: number, el: HTMLButtonElement | null) => void;
+}
+
+const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
+  ({
+    index,
+    line,
+    isActive,
+    opacity,
+    scale,
+    lite,
+    lyricsIsTimed,
+    activeLyricTime,
+    onSelectLine,
+    setRowRef,
+  }) => {
+    const lineDur = Math.max(0.25, line.endTime - line.time);
+    const linePct =
+      !lite && isActive && activeLyricTime !== null
+        ? Math.max(0, Math.min(100, ((activeLyricTime - line.time) / lineDur) * 100))
+        : 0;
+
+    return (
+      <button
+        ref={(el) => setRowRef(index, el)}
+        type="button"
+        disabled={!lyricsIsTimed}
+        onClick={() => {
+          if (lyricsIsTimed) onSelectLine(line.time);
+        }}
+        style={{
+          opacity,
+          transform: scale === 1 ? undefined : `scale(${scale})`,
+        }}
+        className={`group/line relative block w-full text-center lg:text-left rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 origin-center lg:origin-left transition-[transform,opacity,background-color] duration-300 ease-out ${
+          !lite && isActive ? 'bg-white/[0.055] ring-1 ring-white/[0.09]' : ''
+        } ${
+          lyricsIsTimed
+            ? 'cursor-pointer hover:!opacity-100 hover:bg-white/[0.06]'
+            : 'cursor-default'
+        }`}
+      >
+        {/* Desktop Active Glow Accent Bar */}
+        {!lite && isActive && (
+          <span
+            aria-hidden="true"
+            className="hidden lg:block absolute left-1.5 top-3 bottom-3 w-1 rounded-full bg-gradient-to-b from-orange-400 via-rose-400 to-amber-300 shadow-[0_0_12px_rgba(251,146,60,0.8)]"
+          />
+        )}
+
+        {lyricsIsTimed && (
+          <span className="hidden sm:inline-block absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-200/90 bg-white/12 px-2.5 py-0.5 rounded-full opacity-0 group-hover/line:opacity-100 transition-opacity">
+            {formatTime(line.time)}
+          </span>
+        )}
+
+        {!lite && isActive && activeLyricTime !== null && line.words && line.words.length > 0 ? (
+          <span className="inline-flex flex-wrap justify-center lg:justify-start text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14">
+            {line.words.map((w, wi) => {
+              const wDur = Math.max(0.08, w.endTime - w.time);
+              const wPct = Math.max(
+                0,
+                Math.min(100, ((activeLyricTime - w.time) / wDur) * 100)
+              );
+              const isWordSinging = wPct > 0 && wPct < 100;
+              return (
+                <span
+                  key={wi}
+                  className="lyric-sweep-text inline-block transition-transform duration-150"
+                  style={{
+                    transform: isWordSinging ? 'translateY(-1.5px)' : undefined,
+                    backgroundImage: WORD_SWEEP_BG,
+                    backgroundSize: '200% 100%',
+                    backgroundPosition: `${(100 - wPct).toFixed(1)}% 0%`,
+                  }}
+                >
+                  {w.text}
+                </span>
+              );
+            })}
+          </span>
+        ) : !lite && isActive ? (
+          <span
+            className="lyric-sweep-text inline-block text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14"
+            style={{
+              backgroundImage: LINE_SWEEP_BG,
+              backgroundSize: '200% 100%',
+              backgroundPosition: `${(100 - linePct).toFixed(1)}% 0%`,
+            }}
+          >
+            {line.text}
+          </span>
+        ) : isActive ? (
+          <span className="block text-lg sm:text-2xl font-bold text-orange-300 leading-snug tracking-tight sm:pr-14">
+            {line.text}
+          </span>
+        ) : (
+          <span className="block text-lg sm:text-2xl font-bold text-white/90 leading-snug tracking-tight sm:pr-14">
+            {line.text}
+          </span>
+        )}
+      </button>
+    );
+  }
+);
+LyricLineRow.displayName = 'LyricLineRow';
 
 interface NowPlayingViewProps {
   open: boolean;
@@ -99,22 +225,48 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     lastSongKeyRef.current = songKey;
   }
 
-  // Throttled ~15fps sync in dynamic mode; zero rAF loop in lightweight mode
+  // Throttled ~12fps sync in dynamic mode; halts when paused, lite, or tab hidden
   useEffect(() => {
     setSmoothTime(currentTime);
     if (!open || !isPlaying || lite) return;
 
     let rafId = 0;
     let lastUpdate = 0;
+
     const tick = (now: number) => {
-      if (now - lastUpdate >= 66) {
+      rafId = 0;
+      if (document.hidden) return;
+      if (now - lastUpdate >= 80) {
         setSmoothTime(getPreciseTime());
         lastUpdate = now;
       }
       rafId = window.requestAnimationFrame(tick);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+
+    const start = () => {
+      if (document.hidden || rafId) return;
+      lastUpdate = 0;
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        setSmoothTime(getPreciseTime());
+        start();
+      }
+    };
+
+    start();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [open, isPlaying, lite, currentTime, getPreciseTime]);
 
   const activeTime = lite ? currentTime : smoothTime;
@@ -183,6 +335,20 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [open, onClose, downloadPromptSong]);
+
+  const setRowRef = useCallback((index: number, el: HTMLButtonElement | null) => {
+    lineRefs.current[index] = el;
+  }, []);
+
+  const handleSelectLyricLine = useCallback(
+    (lineTime: number) => {
+      const targetAudioTime = Math.max(0, lineTime - lyricOffset);
+      setUserScrolling(false);
+      setSmoothTime(targetAudioTime);
+      seek(targetAudioTime);
+    },
+    [lyricOffset, seek]
+  );
 
   if (!open || !currentSong) return null;
 
@@ -257,8 +423,8 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         </div>
       )}
 
-      {/* Glowing Liquid Seekbar */}
-      <div className="space-y-1.5">
+      {/* Glowing Liquid Seekbar with Running Pet */}
+      <div className="space-y-1.5 pt-4">
         <div className="relative h-6 flex items-center group">
           <div className="relative w-full h-1.5 group-hover:h-2 rounded-full bg-white/15 overflow-hidden transition-[height] duration-200">
             <div
@@ -273,10 +439,24 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             </div>
           </div>
 
+          {/* Running Dog GIF perched on the playhead (switches to static PNG when paused/lite) */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-[calc(50%-10px)] -translate-x-1/2 select-none"
+            style={{ left: `${progressPct}%` }}
+          >
+            <img
+              src={!lite && isPlaying ? runningDogGif : runningDogStill}
+              alt=""
+              draggable={false}
+              className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
+            />
+          </span>
+
           {/* Glowing Playhead Orb in Dynamic Mode */}
           {!lite && (
             <span
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 group-hover:w-3.5 group-hover:h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150"
+              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150"
               style={{ left: `${progressPct}%` }}
             />
           )}
@@ -417,7 +597,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                 src={currentSong.cover}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 saturate-[1.7] scale-110"
+                className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 saturate-[1.7] scale-110 transform-gpu will-change-transform"
               />
             ) : (
               <div className="w-full h-full aurora-bg opacity-90" />
@@ -433,12 +613,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
               className="absolute -bottom-40 -right-24 w-[56vw] max-w-[680px] aspect-square rounded-full aurora-orb-cool animate-orb-pulse-slow"
             />
 
-            {/* Pre-rendered Sprite Stardust Canvas */}
-            <AmbientParticlesCanvas active={open && !lite} isPlaying={isPlaying} />
-
             {/* Cinema-grade contrast vignette */}
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(8,8,12,0.34)_0%,rgba(6,6,9,0.76)_68%,rgba(5,5,8,0.94)_100%)]" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/75" />
+
+            {/* Pre-rendered Sprite Stardust Canvas (above dark vignette so stars stay crisp) */}
+            <AmbientParticlesCanvas active={open && !lite} isPlaying={isPlaying} />
           </>
         ) : (
           <>
@@ -691,7 +871,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
               </div>
             )}
 
-            {/* Dynamic 28-Bar Mirrored Equalizer */}
+            {/* Dynamic 24-Bar Mirrored Equalizer */}
             {!lite && (
               <div className="pt-1.5">
                 <SpectrumWaveBar
@@ -800,98 +980,20 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                     }
                   }
 
-                  const lineDur = Math.max(0.25, line.endTime - line.time);
-                  const linePct =
-                    !lite && isActive
-                      ? Math.max(0, Math.min(100, ((effectiveLyricTime - line.time) / lineDur) * 100))
-                      : 0;
-
                   return (
-                    <button
+                    <LyricLineRow
                       key={`${line.time}-${i}`}
-                      ref={(el) => {
-                        lineRefs.current[i] = el;
-                      }}
-                      type="button"
-                      disabled={!lyricsIsTimed}
-                      onClick={() => {
-                        if (lyricsIsTimed) {
-                          const targetAudioTime = Math.max(0, line.time - lyricOffset);
-                          setUserScrolling(false);
-                          setSmoothTime(targetAudioTime);
-                          seek(targetAudioTime);
-                        }
-                      }}
-                      style={{
-                        opacity,
-                        transform: scale === 1 ? undefined : `scale(${scale})`,
-                      }}
-                      className={`group/line relative block w-full text-center lg:text-left rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 origin-center lg:origin-left transition-[transform,opacity,background-color] duration-300 ease-out ${
-                        !lite && isActive
-                          ? 'bg-white/[0.055] ring-1 ring-white/[0.09]'
-                          : ''
-                      } ${
-                        lyricsIsTimed
-                          ? 'cursor-pointer hover:!opacity-100 hover:bg-white/[0.06]'
-                          : 'cursor-default'
-                      }`}
-                    >
-                      {/* Desktop Active Glow Accent Bar */}
-                      {!lite && isActive && (
-                        <span
-                          aria-hidden="true"
-                          className="hidden lg:block absolute left-1.5 top-3 bottom-3 w-1 rounded-full bg-gradient-to-b from-orange-400 via-rose-400 to-amber-300 shadow-[0_0_12px_rgba(251,146,60,0.8)]"
-                        />
-                      )}
-
-                      {lyricsIsTimed && (
-                        <span className="hidden sm:inline-block absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-200/90 bg-white/12 px-2.5 py-0.5 rounded-full opacity-0 group-hover/line:opacity-100 transition-opacity">
-                          {formatTime(line.time)}
-                        </span>
-                      )}
-
-                      {!lite && isActive && line.words && line.words.length > 0 ? (
-                        <span className="inline-flex flex-wrap justify-center lg:justify-start text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14">
-                          {line.words.map((w, wi) => {
-                            const wDur = Math.max(0.08, w.endTime - w.time);
-                            const wPct = Math.max(
-                              0,
-                              Math.min(100, ((effectiveLyricTime - w.time) / wDur) * 100)
-                            );
-                            const isWordSinging = wPct > 0 && wPct < 100;
-                            return (
-                              <span
-                                key={wi}
-                                className="lyric-sweep-text inline-block transition-transform duration-150"
-                                style={{
-                                  transform: isWordSinging ? 'translateY(-1.5px)' : undefined,
-                                  backgroundImage: `linear-gradient(90deg, #ffffff 0%, #fdba74 ${wPct}%, rgba(255,255,255,0.34) ${wPct}%)`,
-                                }}
-                              >
-                                {w.text}
-                              </span>
-                            );
-                          })}
-                        </span>
-                      ) : !lite && isActive ? (
-                        <span
-                          className="lyric-sweep-text inline-block text-lg sm:text-2xl font-bold leading-snug tracking-tight sm:pr-14"
-                          style={{
-                            backgroundImage: `linear-gradient(90deg, #ffffff 0%, #fed7aa ${linePct}%, rgba(255,255,255,0.42) ${linePct}%)`,
-                          }}
-                        >
-                          {line.text}
-                        </span>
-                      ) : isActive ? (
-                        <span className="block text-lg sm:text-2xl font-bold text-orange-300 leading-snug tracking-tight sm:pr-14">
-                          {line.text}
-                        </span>
-                      ) : (
-                        <span className="block text-lg sm:text-2xl font-bold text-white/90 leading-snug tracking-tight sm:pr-14">
-                          {line.text}
-                        </span>
-                      )}
-                    </button>
+                      index={i}
+                      line={line}
+                      isActive={isActive}
+                      opacity={opacity}
+                      scale={scale}
+                      lite={lite}
+                      lyricsIsTimed={lyricsIsTimed}
+                      activeLyricTime={isActive ? effectiveLyricTime : null}
+                      onSelectLine={handleSelectLyricLine}
+                      setRowRef={setRowRef}
+                    />
                   );
                 })}
               </>

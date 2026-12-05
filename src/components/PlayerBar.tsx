@@ -22,6 +22,8 @@ import type { QualityLevel } from '../types/music';
 import { formatTime } from '../utils/format';
 import { findActiveLyricIndex } from '../utils/lrcParser';
 import { CoverImage } from './CoverImage';
+import runningDogGif from '../assets/running-dog.gif';
+import runningDogStill from '../assets/running-dog-still.png';
 
 interface PlayerBarProps {
   onOpenNowPlaying: () => void;
@@ -76,7 +78,28 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
 
   return (
     <footer className="fixed bottom-0 inset-x-0 z-30 pointer-events-none sm:px-4 sm:pb-3">
-      <div className="pointer-events-auto max-w-6xl mx-auto sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden safe-bottom">
+      <div className="relative pointer-events-auto max-w-6xl mx-auto">
+        {/* Running Dog perched right above the top progress bar (outside overflow-hidden so it never clips) */}
+        {currentSong && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-20"
+          >
+            <span
+              className="absolute bottom-[calc(100%-10px)] -translate-x-1/2 transition-[left] duration-150 select-none"
+              style={{ left: `${pct}%` }}
+            >
+              <img
+                src={!lite && isPlaying ? runningDogGif : runningDogStill}
+                alt=""
+                draggable={false}
+                className="w-10 h-10 sm:w-11 sm:h-11 object-contain"
+              />
+            </span>
+          </div>
+        )}
+
+        <div className="sm:rounded-2xl border-t sm:border border-white/[0.11] bg-zinc-950/92 backdrop-blur-md shadow-[0_14px_40px_rgba(0,0,0,0.65)] overflow-hidden safe-bottom">
         {/* Interactive glowing progress track across top edge */}
         <div className="relative h-1 w-full bg-white/[0.08] group">
           <div
@@ -303,6 +326,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
               )}
             </button>
           </div>
+        </div>
         </div>
       </div>
     </footer>
