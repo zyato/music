@@ -89,6 +89,38 @@ function createMockD1() {
             .map(([day, visits]) => ({ day, visits }));
           return { results: rows };
         }
+        if (sql.includes('GROUP BY') && sql.includes('FROM ip_visits')) {
+          const limit = Number(params[0] ?? 20);
+          const grouped = new Map<
+            string,
+            { country: string; visits: number; unique_ips: number; last_seen: string }
+          >();
+          for (const row of ipMap.values()) {
+            const key = row.country === '' ? 'UNKNOWN' : row.country;
+            const prev = grouped.get(key);
+            if (prev) {
+              prev.visits += row.visits;
+              prev.unique_ips += 1;
+              if (row.last_seen > prev.last_seen) prev.last_seen = row.last_seen;
+            } else {
+              grouped.set(key, {
+                country: key,
+                visits: row.visits,
+                unique_ips: 1,
+                last_seen: row.last_seen,
+              });
+            }
+          }
+          const rows = Array.from(grouped.values())
+            .sort(
+              (a, b) =>
+                b.visits - a.visits ||
+                b.unique_ips - a.unique_ips ||
+                a.country.localeCompare(b.country)
+            )
+            .slice(0, limit);
+          return { results: rows };
+        }
         if (sql.includes('FROM ip_visits') && sql.includes('WHERE ip = ?1')) {
           const row = ipMap.get(String(params[0] || ''));
           return { results: row ? [{ ...row }] : [] };
@@ -96,10 +128,18 @@ function createMockD1() {
         if (sql.includes('FROM ip_visits')) {
           const limit = Number(params[0] ?? 100);
           const offset = Number(params[1] ?? 0);
-          const sortRecent = sql.includes('ORDER BY last_seen DESC');
+          const sortRecentAsc = sql.includes('ORDER BY last_seen ASC');
+          const sortRecentDesc = sql.includes('ORDER BY last_seen DESC');
+          const sortVisitsAsc = sql.includes('ORDER BY visits ASC');
           const rows = Array.from(ipMap.values()).sort((a, b) => {
-            if (sortRecent) {
+            if (sortRecentAsc) {
+              return a.last_seen.localeCompare(b.last_seen) || a.visits - b.visits;
+            }
+            if (sortRecentDesc) {
               return b.last_seen.localeCompare(a.last_seen) || b.visits - a.visits;
+            }
+            if (sortVisitsAsc) {
+              return a.visits - b.visits || a.last_seen.localeCompare(b.last_seen);
             }
             return b.visits - a.visits || b.last_seen.localeCompare(a.last_seen);
           });
@@ -379,6 +419,91 @@ describe('Worker /visit and /stats endpoints', () => {
       expect(data.daily).toEqual([{ day: '2026-12-06', visits: 1 }]);
       expect(data.ips[0]?.firstSeen).toBe('2026-12-06T00:30:00.000+08:00');
       expect(data.ips[0]?.lastSeen).toBe('2026-12-06T00:30:00.000+08:00');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('supports recent asc/desc pagination and top N country aggregation', async () => {
+    vi.useFakeTimers();
+    try {
+      const db = createMockD1();
+      const env = {
+        ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+        STATS_DB: db,
+        STATS_ADMIN_TOKEN: ADMIN_TOKEN,
+      };
+
+      const visitAt = async (
+        iso: string,
+        ip: string,
+        cf: { country?: string; city?: string; asn?: number; asOrganization?: string }
+      ) => {
+        vi.setSystemTime(new Date(iso));
+        const r = await worker.fetch(
+          makeCfRequest(
+            'https://music-api.yato.top/visit',
+            {
+              method: 'POST',
+              headers: { Origin: ALLOWED_ORIGIN, 'CF-Connecting-IP': ip },
+            },
+            cf
+          ),
+          env
+        );
+        expect(r.status).toBe(204);
+      };
+
+      // CN: 2 IPs, 3 total visits; JP: 1 IP, 2 visits; US: 1 IP, 1 visit
+      await visitAt('2026-12-05T01:00:00.000Z', '1.1.1.1', { country: 'US', city: 'LA', asn: 100 });
+      await visitAt('2026-12-05T02:00:00.000Z', '2.2.2.2', { country: 'CN', city: 'Shanghai', asn: 4134 });
+      await visitAt('2026-12-05T03:00:00.000Z', '2.2.2.2', { country: 'CN', city: 'Shanghai', asn: 4134 });
+      await visitAt('2026-12-05T04:00:00.000Z', '3.3.3.3', { country: 'CN', city: 'Beijing', asn: 4808 });
+      await visitAt('2026-12-05T05:00:00.000Z', '4.4.4.4', { country: 'JP', city: 'Tokyo', asn: 2516 });
+      await visitAt('2026-12-05T06:00:00.000Z', '4.4.4.4', { country: 'JP', city: 'Tokyo', asn: 2516 });
+
+      // Recent ASC page 2 (pageSize=2, offset=2 -> should return 3.3.3.3 then 4.4.4.4)
+      const ascResp = await worker.fetch(
+        new Request(
+          'https://music-api.yato.top/stats?sort=recent&order=asc&limit=2&offset=2&countryLimit=2',
+          {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+          }
+        ),
+        env
+      );
+      expect(ascResp.status).toBe(200);
+      const ascData = (await ascResp.json()) as {
+        pagination: { total: number; offset: number; limit: number; sort: string; order: string };
+        ips: { ip: string }[];
+        countries: { country: string; visits: number; uniqueIps: number }[];
+      };
+
+      expect(ascData.pagination).toMatchObject({
+        total: 4,
+        offset: 2,
+        limit: 2,
+        sort: 'recent',
+        order: 'asc',
+      });
+      expect(ascData.ips.map((x) => x.ip)).toEqual(['3.3.3.3', '4.4.4.4']);
+      expect(ascData.countries).toEqual([
+        expect.objectContaining({ country: 'CN', visits: 3, uniqueIps: 2 }),
+        expect.objectContaining({ country: 'JP', visits: 2, uniqueIps: 1 }),
+      ]);
+
+      // Recent DESC page 1 (limit=2 -> 4.4.4.4 then 3.3.3.3)
+      const descResp = await worker.fetch(
+        new Request('https://music-api.yato.top/stats?sort=recent&order=desc&limit=2&offset=0', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+        }),
+        env
+      );
+      expect(descResp.status).toBe(200);
+      const descData = (await descResp.json()) as { ips: { ip: string }[] };
+      expect(descData.ips.map((x) => x.ip)).toEqual(['4.4.4.4', '3.3.3.3']);
     } finally {
       vi.useRealTimers();
     }

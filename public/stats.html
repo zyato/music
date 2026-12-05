@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Music 访问统计面板</title>
+    <style>
+      :root {
+        --bg: #0b0f17;
+        --panel: #131a27;
+        --panel-2: #192234;
+        --border: rgba(255, 255, 255, 0.09);
+        --text: #e8edf7;
+        --muted: #8b9bb4;
+        --accent: #38bdf8;
+        --accent-dim: rgba(56, 189, 248, 0.14);
+        --ok: #34d399;
+        --danger: #f87171;
+        --radius: 12px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+          'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 16px 14px 48px;
+      }
+
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+
+      .sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px;
+        margin-bottom: 14px;
+      }
+
+      .auth-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      input,
+      select,
+      button {
+        font: inherit;
+        color: var(--text);
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+        outline: none;
+      }
+
+      input:focus,
+      select:focus {
+        border-color: var(--accent);
+      }
+
+      button {
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+        white-space: nowrap;
+      }
+
+      button:hover:not(:disabled) {
+        border-color: rgba(255, 255, 255, 0.24);
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #06131f;
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+
+      .btn-danger {
+        color: var(--danger);
+      }
+
+      .token-input {
+        flex: 1 1 220px;
+        min-width: 180px;
+      }
+
+      .status-bar {
+        margin-top: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .status-bar.err {
+        color: var(--danger);
+      }
+
+      .status-bar.ok {
+        color: var(--ok);
+      }
+
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .metric {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+      }
+
+      .metric-label {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+
+      .metric-val {
+        font-size: 24px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .daily-strip {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+
+      .daily-chip {
+        flex: 0 0 auto;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        text-align: center;
+        min-width: 82px;
+      }
+
+      .daily-chip .d-day {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .daily-chip .d-val {
+        font-weight: 700;
+        font-size: 14px;
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .tab-btn {
+        padding: 8px 14px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      .tab-btn.active {
+        background: var(--accent-dim);
+        color: var(--accent);
+        border-color: rgba(56, 189, 248, 0.45);
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .control-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .num-input {
+        width: 78px;
+      }
+
+      .ip-input {
+        width: 170px;
+      }
+
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: middle;
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      tr:last-child td {
+        border-bottom: none;
+      }
+
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12.5px;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--accent-dim);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .bar-bg {
+        width: 110px;
+        height: 7px;
+        background: rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        overflow: hidden;
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 8px;
+      }
+
+      .bar-fill {
+        height: 100%;
+        background: var(--accent);
+        border-radius: 999px;
+      }
+
+      .pager {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .pager-btns {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .mobile-list {
+        display: none;
+      }
+
+      .m-item {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+      }
+
+      .m-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .m-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 10px;
+        font-size: 12px;
+      }
+
+      .m-k {
+        color: var(--muted);
+      }
+
+      .m-full {
+        grid-column: 1 / -1;
+      }
+
+      .empty {
+        text-align: center;
+        padding: 28px 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 720px) {
+        .summary-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 8px;
+        }
+        .metric {
+          padding: 10px;
+        }
+        .metric-val {
+          font-size: 20px;
+        }
+        .desktop-table {
+          display: none;
+        }
+        .mobile-list {
+          display: block;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>Music 访问统计面板</h1>
+          <div class="sub">数据来自 Cloudflare D1（UTC+8 · 仅本地保存 Token，源码零密钥）</div>
+        </div>
+        <button id="refreshBtn" type="button">刷新数据</button>
+      </header>
+
+      <section class="card">
+        <div class="auth-row">
+          <input
+            id="tokenInput"
+            class="token-input"
+            type="password"
+            autocomplete="off"
+            placeholder="输入 STATS_ADMIN_TOKEN（保存在本机 localStorage）"
+          />
+          <button id="toggleTokenBtn" type="button">显示</button>
+          <button id="saveTokenBtn" class="btn-primary" type="button">保存并查询</button>
+          <button id="clearTokenBtn" class="btn-danger" type="button">清除</button>
+        </div>
+        <div id="statusBar" class="status-bar">
+          <span id="statusText">请输入 STATS_ADMIN_TOKEN 后开始查询。</span>
+          <span id="updatedAt"></span>
+        </div>
+      </section>
+
+      <section id="dashboard" class="hidden">
+        <div class="summary-grid">
+          <div class="metric">
+            <div class="metric-label">总访问人次</div>
+            <div id="totalVisitsVal" class="metric-val">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">独立 IP 数</div>
+            <div id="uniqueIpsVal" class="metric-val">-</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">今日访问 (UTC+8)</div>
+            <div id="todayVisitsVal" class="metric-val">-</div>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="metric-label" style="margin-bottom: 8px">近期每日访问人次（UTC+8）</div>
+          <div id="dailyStrip" class="daily-strip"></div>
+        </section>
+
+        <section class="card">
+          <div class="tabs" role="tablist">
+            <button class="tab-btn active" data-tab="top_ips" type="button">
+              Top N 访问次数（降序）
+            </button>
+            <button class="tab-btn" data-tab="recent_ips" type="button">
+              最近访问 IP（分页）
+            </button>
+            <button class="tab-btn" data-tab="top_countries" type="button">
+              Top N 国家访问（降序）
+            </button>
+          </div>
+
+          <!-- Mode 1: Top N IPs -->
+          <div id="ctrlTopIps" class="controls">
+            <label class="control-group">
+              Top N
+              <select id="topIpPreset">
+                <option value="10">Top 10</option>
+                <option value="20" selected>Top 20</option>
+                <option value="50">Top 50</option>
+                <option value="100">Top 100</option>
+                <option value="200">Top 200</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+            <input
+              id="topIpCustom"
+              class="num-input hidden"
+              type="number"
+              min="1"
+              max="500"
+              value="20"
+              placeholder="1-500"
+            />
+            <label class="control-group">
+              精确 IP
+              <input id="ipFilterInput" class="ip-input" type="text" placeholder="可选，留空查全部" />
+            </label>
+            <button id="applyTopIpsBtn" class="btn-primary" type="button">查询</button>
+          </div>
+
+          <!-- Mode 2: Recent IPs with asc/desc + pagination -->
+          <div id="ctrlRecentIps" class="controls hidden">
+            <label class="control-group">
+              时间排序
+              <select id="recentOrderSelect">
+                <option value="desc" selected>倒序（最新在前）</option>
+                <option value="asc">正序（最早在前）</option>
+              </select>
+            </label>
+            <label class="control-group">
+              每页条数
+              <select id="pageSizeSelect">
+                <option value="10">10 条/页</option>
+                <option value="20" selected>20 条/页</option>
+                <option value="50">50 条/页</option>
+                <option value="100">100 条/页</option>
+              </select>
+            </label>
+            <button id="applyRecentBtn" class="btn-primary" type="button">查询</button>
+          </div>
+
+          <!-- Mode 3: Top N Countries -->
+          <div id="ctrlTopCountries" class="controls hidden">
+            <label class="control-group">
+              Top N 国家
+              <select id="topCountryPreset">
+                <option value="10">Top 10</option>
+                <option value="20" selected>Top 20</option>
+                <option value="50">Top 50</option>
+                <option value="100">Top 100</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+            <input
+              id="topCountryCustom"
+              class="num-input hidden"
+              type="number"
+              min="1"
+              max="250"
+              value="20"
+              placeholder="1-250"
+            />
+            <button id="applyCountriesBtn" class="btn-primary" type="button">查询</button>
+          </div>
+
+          <div id="resultContainer"></div>
+          <div id="pagerBar" class="pager hidden">
+            <span id="pagerInfo"></span>
+            <div class="pager-btns">
+              <button id="firstPageBtn" type="button">首页</button>
+              <button id="prevPageBtn" type="button">上一页</button>
+              <button id="nextPageBtn" type="button">下一页</button>
+              <button id="lastPageBtn" type="button">末页</button>
+            </div>
+          </div>
+        </section>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        const TOKEN_KEY = 'music.stats.adminToken.v1';
+        const isLocalDev =
+          window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const API_BASE = isLocalDev ? '/__api_proxy__' : 'https://music-api.yato.top';
+
+        const state = {
+          tab: 'top_ips',
+          topIpN: 20,
+          ipFilter: '',
+          recentOrder: 'desc',
+          pageSize: 20,
+          page: 1,
+          totalRows: 0,
+          topCountryN: 20,
+          loading: false,
+        };
+
+        const regionFormatter = (() => {
+          try {
+            return typeof Intl !== 'undefined' && Intl.DisplayNames
+              ? new Intl.DisplayNames(['zh-CN'], { type: 'region' })
+              : null;
+          } catch {
+            return null;
+          }
+        })();
+
+        const $ = (id) => document.getElementById(id);
+
+        function escapeHtml(value) {
+          return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        }
+
+        function formatCountry(code) {
+          const clean = String(code || '').trim().toUpperCase();
+          if (!clean || clean === 'UNKNOWN') return 'UNKNOWN（未知）';
+          if (regionFormatter && /^[A-Z]{2}$/.test(clean)) {
+            try {
+              const name = regionFormatter.of(clean);
+              if (name && name !== clean) return `${clean} · ${name}`;
+            } catch {
+              // ignore
+            }
+          }
+          return clean;
+        }
+
+        function formatTime(iso) {
+          const s = String(iso || '').trim();
+          if (!s) return '-';
+          const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
+          if (m) return `${m[1]} ${m[2]}`;
+          return s;
+        }
+
+        function getUtc8Today() {
+          const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+          return now.toISOString().slice(0, 10);
+        }
+
+        function setStatus(msg, type = '') {
+          const bar = $('statusBar');
+          bar.className = `status-bar${type ? ` ${type}` : ''}`;
+          $('statusText').textContent = msg;
+        }
+
+        function getSavedToken() {
+          try {
+            return (window.localStorage.getItem(TOKEN_KEY) || '').trim();
+          } catch {
+            return '';
+          }
+        }
+
+        function saveToken(val) {
+          try {
+            if (val) window.localStorage.setItem(TOKEN_KEY, val);
+            else window.localStorage.removeItem(TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+        }
+
+        function clampInt(val, min, max, fallback) {
+          const n = Number.parseInt(String(val), 10);
+          if (!Number.isFinite(n)) return fallback;
+          return Math.max(min, Math.min(max, n));
+        }
+
+        function readTopIpN() {
+          const preset = $('topIpPreset').value;
+          if (preset === 'custom') {
+            return clampInt($('topIpCustom').value, 1, 500, 20);
+          }
+          return clampInt(preset, 1, 500, 20);
+        }
+
+        function readTopCountryN() {
+          const preset = $('topCountryPreset').value;
+          if (preset === 'custom') {
+            return clampInt($('topCountryCustom').value, 1, 250, 20);
+          }
+          return clampInt(preset, 1, 250, 20);
+        }
+
+        function updateTabUi() {
+          document.querySelectorAll('.tab-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.tab === state.tab);
+          });
+          $('ctrlTopIps').classList.toggle('hidden', state.tab !== 'top_ips');
+          $('ctrlRecentIps').classList.toggle('hidden', state.tab !== 'recent_ips');
+          $('ctrlTopCountries').classList.toggle('hidden', state.tab !== 'top_countries');
+        }
+
+        function renderDaily(daily) {
+          const strip = $('dailyStrip');
+          if (!Array.isArray(daily) || daily.length === 0) {
+            strip.innerHTML = '<div class="sub">暂无按日数据</div>';
+            return;
+          }
+          strip.innerHTML = daily
+            .slice(0, 14)
+            .map(
+              (item) => `
+              <div class="daily-chip">
+                <div class="d-day">${escapeHtml(item.day)}</div>
+                <div class="d-val">${Number(item.visits || 0).toLocaleString()}</div>
+              </div>`
+            )
+            .join('');
+        }
+
+        function renderIpList(ips, startRank) {
+          const container = $('resultContainer');
+          if (!Array.isArray(ips) || ips.length === 0) {
+            container.innerHTML = '<div class="empty">暂无符合条件的访问记录</div>';
+            return;
+          }
+
+          const rowsHtml = ips
+            .map((row, idx) => {
+              const rank = startRank + idx;
+              const asnText = row.asn > 0 ? `AS${row.asn}` : '-';
+              return `
+                <tr>
+                  <td>${rank}</td>
+                  <td class="mono">${escapeHtml(row.ip)}</td>
+                  <td><span class="badge">${Number(row.visits || 0).toLocaleString()}</span></td>
+                  <td>${escapeHtml(formatCountry(row.country))}</td>
+                  <td>${escapeHtml(row.city || '-')}</td>
+                  <td class="mono">${escapeHtml(asnText)}</td>
+                  <td>${escapeHtml(row.asOrg || '-')}</td>
+                  <td class="mono" title="${escapeHtml(row.firstSeen)}">${escapeHtml(formatTime(row.firstSeen))}</td>
+                  <td class="mono" title="${escapeHtml(row.lastSeen)}">${escapeHtml(formatTime(row.lastSeen))}</td>
+                </tr>`;
+            })
+            .join('');
+
+          const mobileHtml = ips
+            .map((row, idx) => {
+              const rank = startRank + idx;
+              const asnText = row.asn > 0 ? `AS${row.asn}` : '-';
+              return `
+                <div class="m-item">
+                  <div class="m-head">
+                    <span class="mono">#${rank} ${escapeHtml(row.ip)}</span>
+                    <span class="badge">${Number(row.visits || 0).toLocaleString()} 次</span>
+                  </div>
+                  <div class="m-grid">
+                    <div><span class="m-k">国家：</span>${escapeHtml(formatCountry(row.country))}</div>
+                    <div><span class="m-k">城市：</span>${escapeHtml(row.city || '-')}</div>
+                    <div><span class="m-k">ASN：</span><span class="mono">${escapeHtml(asnText)}</span></div>
+                    <div><span class="m-k">运营商：</span>${escapeHtml(row.asOrg || '-')}</div>
+                    <div class="m-full"><span class="m-k">首次：</span><span class="mono">${escapeHtml(formatTime(row.firstSeen))}</span></div>
+                    <div class="m-full"><span class="m-k">最近：</span><span class="mono">${escapeHtml(formatTime(row.lastSeen))}</span></div>
+                  </div>
+                </div>`;
+            })
+            .join('');
+
+          container.innerHTML = `
+            <div class="table-wrap desktop-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>IP</th>
+                    <th>访问次数</th>
+                    <th>国家</th>
+                    <th>城市</th>
+                    <th>ASN</th>
+                    <th>运营商 (as_org)</th>
+                    <th>首次访问 (UTC+8)</th>
+                    <th>最近访问 (UTC+8)</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+            <div class="mobile-list">${mobileHtml}</div>`;
+        }
+
+        function renderCountries(countries, totalVisits) {
+          const container = $('resultContainer');
+          if (!Array.isArray(countries) || countries.length === 0) {
+            container.innerHTML = '<div class="empty">暂无国家统计数据</div>';
+            return;
+          }
+
+          const denom = totalVisits > 0 ? totalVisits : 1;
+          const rowsHtml = countries
+            .map((row, idx) => {
+              const pct = ((Number(row.visits || 0) / denom) * 100).toFixed(1);
+              return `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td>${escapeHtml(formatCountry(row.country))}</td>
+                  <td><span class="badge">${Number(row.visits || 0).toLocaleString()}</span></td>
+                  <td>
+                    <span class="bar-bg"><span class="bar-fill" style="width:${Math.min(100, Number(pct))}%"></span></span>
+                    <span>${pct}%</span>
+                  </td>
+                  <td>${Number(row.uniqueIps || 0).toLocaleString()}</td>
+                  <td class="mono" title="${escapeHtml(row.lastSeen)}">${escapeHtml(formatTime(row.lastSeen))}</td>
+                </tr>`;
+            })
+            .join('');
+
+          const mobileHtml = countries
+            .map((row, idx) => {
+              const pct = ((Number(row.visits || 0) / denom) * 100).toFixed(1);
+              return `
+                <div class="m-item">
+                  <div class="m-head">
+                    <span>#${idx + 1} ${escapeHtml(formatCountry(row.country))}</span>
+                    <span class="badge">${Number(row.visits || 0).toLocaleString()} 次 (${pct}%)</span>
+                  </div>
+                  <div class="m-grid">
+                    <div><span class="m-k">独立 IP：</span>${Number(row.uniqueIps || 0).toLocaleString()}</div>
+                    <div><span class="m-k">占比：</span>${pct}%</div>
+                    <div class="m-full"><span class="m-k">最近访问：</span><span class="mono">${escapeHtml(formatTime(row.lastSeen))}</span></div>
+                  </div>
+                </div>`;
+            })
+            .join('');
+
+          container.innerHTML = `
+            <div class="table-wrap desktop-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>国家/地区</th>
+                    <th>总访问次数</th>
+                    <th>占比</th>
+                    <th>独立 IP 数</th>
+                    <th>最近访问 (UTC+8)</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+            <div class="mobile-list">${mobileHtml}</div>`;
+        }
+
+        function renderPager(pagination) {
+          const pager = $('pagerBar');
+          if (state.tab !== 'recent_ips') {
+            pager.classList.add('hidden');
+            return;
+          }
+          const total = Number(pagination?.total || 0);
+          state.totalRows = total;
+          const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+          if (state.page > totalPages) state.page = totalPages;
+
+          pager.classList.remove('hidden');
+          $('pagerInfo').textContent = `第 ${state.page} / ${totalPages} 页（共 ${total.toLocaleString()} 条 IP 记录，每页 ${state.pageSize} 条）`;
+          $('firstPageBtn').disabled = state.page <= 1 || state.loading;
+          $('prevPageBtn').disabled = state.page <= 1 || state.loading;
+          $('nextPageBtn').disabled = state.page >= totalPages || state.loading;
+          $('lastPageBtn').disabled = state.page >= totalPages || state.loading;
+        }
+
+        async function loadStats() {
+          const token = ($('tokenInput').value || '').trim();
+          if (!token) {
+            setStatus('请先输入 STATS_ADMIN_TOKEN。', 'err');
+            return;
+          }
+
+          state.loading = true;
+          $('refreshBtn').disabled = true;
+          setStatus('正在查询统计数据...');
+
+          const params = new URLSearchParams({ days: '30' });
+          if (state.tab === 'top_ips') {
+            state.topIpN = readTopIpN();
+            state.ipFilter = ($('ipFilterInput').value || '').trim();
+            params.set('sort', 'visits');
+            params.set('order', 'desc');
+            params.set('limit', String(state.topIpN));
+            params.set('offset', '0');
+            if (state.ipFilter) params.set('ip', state.ipFilter);
+          } else if (state.tab === 'recent_ips') {
+            state.recentOrder = $('recentOrderSelect').value === 'asc' ? 'asc' : 'desc';
+            state.pageSize = clampInt($('pageSizeSelect').value, 1, 500, 20);
+            params.set('sort', 'recent');
+            params.set('order', state.recentOrder);
+            params.set('limit', String(state.pageSize));
+            params.set('offset', String((state.page - 1) * state.pageSize));
+          } else if (state.tab === 'top_countries') {
+            state.topCountryN = readTopCountryN();
+            params.set('sort', 'visits');
+            params.set('order', 'desc');
+            params.set('limit', '1');
+            params.set('countryLimit', String(state.topCountryN));
+          }
+
+          try {
+            const resp = await fetch(`${API_BASE}/stats?${params.toString()}`, {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/json',
+              },
+            });
+
+            if (resp.status === 401) {
+              setStatus('鉴权失败（401）：Token 不正确，请核对 STATS_ADMIN_TOKEN。', 'err');
+              return;
+            }
+            if (!resp.ok) {
+              const errText = await resp.text().catch(() => '');
+              setStatus(`查询失败（HTTP ${resp.status}）：${errText.slice(0, 140)}`, 'err');
+              return;
+            }
+
+            const data = await resp.json();
+            $('dashboard').classList.remove('hidden');
+
+            const totalVisits = Number(data?.summary?.totalVisits || 0);
+            const uniqueIps = Number(data?.summary?.uniqueIps || 0);
+            const todayKey = getUtc8Today();
+            const todayRow = (data?.daily || []).find((d) => d.day === todayKey);
+
+            $('totalVisitsVal').textContent = totalVisits.toLocaleString();
+            $('uniqueIpsVal').textContent = uniqueIps.toLocaleString();
+            $('todayVisitsVal').textContent = Number(todayRow?.visits || 0).toLocaleString();
+            renderDaily(data?.daily || []);
+
+            if (state.tab === 'top_ips') {
+              renderIpList(data?.ips || [], 1);
+            } else if (state.tab === 'recent_ips') {
+              const offset = Number(data?.pagination?.offset || 0);
+              renderIpList(data?.ips || [], offset + 1);
+            } else if (state.tab === 'top_countries') {
+              renderCountries(data?.countries || [], totalVisits);
+            }
+
+            renderPager(data?.pagination);
+            const nowStr = new Date(Date.now() + 8 * 60 * 60 * 1000)
+              .toISOString()
+              .replace('T', ' ')
+              .slice(0, 19);
+            $('updatedAt').textContent = `更新于 ${nowStr} (UTC+8)`;
+            setStatus('查询成功', 'ok');
+          } catch (err) {
+            setStatus(
+              `网络请求失败：${err instanceof Error ? err.message : String(err)}`,
+              'err'
+            );
+          } finally {
+            state.loading = false;
+            $('refreshBtn').disabled = false;
+            if (state.tab === 'recent_ips') {
+              renderPager({ total: state.totalRows });
+            }
+          }
+        }
+
+        // Event bindings
+        $('toggleTokenBtn').addEventListener('click', () => {
+          const input = $('tokenInput');
+          const showing = input.type === 'text';
+          input.type = showing ? 'password' : 'text';
+          $('toggleTokenBtn').textContent = showing ? '显示' : '隐藏';
+        });
+
+        $('saveTokenBtn').addEventListener('click', () => {
+          const val = ($('tokenInput').value || '').trim();
+          saveToken(val);
+          state.page = 1;
+          void loadStats();
+        });
+
+        $('clearTokenBtn').addEventListener('click', () => {
+          saveToken('');
+          $('tokenInput').value = '';
+          $('dashboard').classList.add('hidden');
+          $('updatedAt').textContent = '';
+          setStatus('已清除本地保存的 Token。');
+        });
+
+        $('refreshBtn').addEventListener('click', () => void loadStats());
+
+        $('tokenInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            $('saveTokenBtn').click();
+          }
+        });
+
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.tab = btn.dataset.tab;
+            if (state.tab === 'recent_ips') state.page = 1;
+            updateTabUi();
+            void loadStats();
+          });
+        });
+
+        $('topIpPreset').addEventListener('change', () => {
+          const isCustom = $('topIpPreset').value === 'custom';
+          $('topIpCustom').classList.toggle('hidden', !isCustom);
+          if (!isCustom) void loadStats();
+        });
+
+        $('applyTopIpsBtn').addEventListener('click', () => void loadStats());
+        $('ipFilterInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') void loadStats();
+        });
+
+        $('recentOrderSelect').addEventListener('change', () => {
+          state.page = 1;
+          void loadStats();
+        });
+
+        $('pageSizeSelect').addEventListener('change', () => {
+          state.page = 1;
+          void loadStats();
+        });
+
+        $('applyRecentBtn').addEventListener('click', () => {
+          state.page = 1;
+          void loadStats();
+        });
+
+        $('topCountryPreset').addEventListener('change', () => {
+          const isCustom = $('topCountryPreset').value === 'custom';
+          $('topCountryCustom').classList.toggle('hidden', !isCustom);
+          if (!isCustom) void loadStats();
+        });
+
+        $('applyCountriesBtn').addEventListener('click', () => void loadStats());
+
+        $('firstPageBtn').addEventListener('click', () => {
+          state.page = 1;
+          void loadStats();
+        });
+        $('prevPageBtn').addEventListener('click', () => {
+          if (state.page > 1) {
+            state.page -= 1;
+            void loadStats();
+          }
+        });
+        $('nextPageBtn').addEventListener('click', () => {
+          const totalPages = Math.max(1, Math.ceil(state.totalRows / state.pageSize));
+          if (state.page < totalPages) {
+            state.page += 1;
+            void loadStats();
+          }
+        });
+        $('lastPageBtn').addEventListener('click', () => {
+          state.page = Math.max(1, Math.ceil(state.totalRows / state.pageSize));
+          void loadStats();
+        });
+
+        // Auto-load if token is already saved in localStorage
+        const saved = getSavedToken();
+        if (saved) {
+          $('tokenInput').value = saved;
+          void loadStats();
+        }
+      })();
+    </script>
+  </body>
+</html>

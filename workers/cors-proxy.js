@@ -948,7 +948,12 @@ async function statsAdapter(request, env, origin, allowedOrigins) {
   const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
   const rawDays = Number.parseInt(reqUrl.searchParams.get('days') || '30', 10);
   const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(365, rawDays)) : 30;
+  const rawCountryLimit = Number.parseInt(reqUrl.searchParams.get('countryLimit') || '20', 10);
+  const countryLimit = Number.isFinite(rawCountryLimit)
+    ? Math.max(1, Math.min(250, rawCountryLimit))
+    : 20;
   const sort = reqUrl.searchParams.get('sort') === 'recent' ? 'recent' : 'visits';
+  const order = reqUrl.searchParams.get('order') === 'asc' ? 'asc' : 'desc';
   const ipFilter = (reqUrl.searchParams.get('ip') || '').trim();
 
   try {
@@ -962,6 +967,20 @@ async function statsAdapter(request, env, origin, allowedOrigins) {
       .bind(days)
       .all();
 
+    const countriesRes = await env.STATS_DB.prepare(
+      `SELECT
+         CASE WHEN country = '' THEN 'UNKNOWN' ELSE country END AS country,
+         COALESCE(SUM(visits), 0) AS visits,
+         COUNT(*) AS unique_ips,
+         MAX(last_seen) AS last_seen
+       FROM ip_visits
+       GROUP BY CASE WHEN country = '' THEN 'UNKNOWN' ELSE country END
+       ORDER BY visits DESC, unique_ips DESC, country ASC
+       LIMIT ?1`
+    )
+      .bind(countryLimit)
+      .all();
+
     let ipsRes;
     if (ipFilter) {
       ipsRes = await env.STATS_DB.prepare(
@@ -972,8 +991,11 @@ async function statsAdapter(request, env, origin, allowedOrigins) {
         .bind(ipFilter)
         .all();
     } else {
+      const dir = order === 'asc' ? 'ASC' : 'DESC';
       const orderBy =
-        sort === 'recent' ? 'last_seen DESC, visits DESC' : 'visits DESC, last_seen DESC';
+        sort === 'recent'
+          ? `last_seen ${dir}, visits ${dir}`
+          : `visits ${dir}, last_seen ${dir}`;
       ipsRes = await env.STATS_DB.prepare(
         `SELECT ip, visits, country, city, asn, as_org, first_seen, last_seen
          FROM ip_visits
@@ -1000,17 +1022,30 @@ async function statsAdapter(request, env, origin, allowedOrigins) {
       visits: Number(row.visits || 0),
     }));
 
+    const countries = (countriesRes?.results || []).map((row) => ({
+      country: String(row.country || 'UNKNOWN'),
+      visits: Number(row.visits || 0),
+      uniqueIps: Number(row.unique_ips || 0),
+      lastSeen: normalizeUtc8Iso(row.last_seen),
+    }));
+
+    const uniqueIps = Number(summaryRow?.unique_ips || 0);
+
     return new Response(
       JSON.stringify({
         summary: {
           totalVisits: Number(summaryRow?.total_visits || 0),
-          uniqueIps: Number(summaryRow?.unique_ips || 0),
+          uniqueIps,
         },
         daily,
+        countries,
         pagination: {
           limit,
           offset,
           returned: ips.length,
+          total: ipFilter ? ips.length : uniqueIps,
+          sort,
+          order,
         },
         ips,
       }),
