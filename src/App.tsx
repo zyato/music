@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   UserRound,
   X,
   Zap,
@@ -37,6 +38,7 @@ import { ProviderPicker } from './components/ProviderPicker';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { TrackList } from './components/TrackList';
+import { getEffectiveMotionMode, nextMotionMode } from './config/appConfig';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import type {
   Artist,
@@ -104,7 +106,10 @@ function loadHistory(): string[] {
 
 const MainShell: React.FC = () => {
   const { config, updateConfig, isPlaying, playQueue } = usePlayer();
-  const lite = config.reducedMotion;
+  const motionMode = getEffectiveMotionMode(config);
+  const isLite = motionMode === 'lite';
+  const isFull = motionMode === 'full';
+  const showBasicFX = motionMode !== 'lite';
 
   const [searchType, setSearchType] = useState<SearchType>('song');
   const [selectedProviders, setSelectedProviders] = useState<ProviderId[]>(
@@ -167,8 +172,9 @@ const MainShell: React.FC = () => {
     [config, updateConfig]
   );
 
-  const toggleLiteMode = () => {
-    updateConfig({ ...config, reducedMotion: !config.reducedMotion });
+  const cycleMotionMode = () => {
+    const next = nextMotionMode(motionMode);
+    updateConfig({ ...config, motionMode: next, reducedMotion: next === 'lite' });
   };
 
   const pushHistory = useCallback((kw: string) => {
@@ -452,13 +458,13 @@ const MainShell: React.FC = () => {
   return (
     <div
       className={`relative min-h-screen flex flex-col text-zinc-100 pb-32 overflow-x-hidden ${
-        lite ? 'bg-[#07070a] perf-lite' : 'aurora-bg'
+        isLite ? 'bg-[#07070a] perf-lite' : 'aurora-bg'
       }`}
     >
-      {/* Fixed Home Stardust Backdrop (auto-unmounts when NowPlayingView opens or in lite mode) */}
-      {!lite && !nowPlayingOpen && (
+      {/* Fixed Home Stardust Backdrop (enabled in standard & full; unmounts when NowPlayingView opens) */}
+      {showBasicFX && !nowPlayingOpen && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-          <AmbientParticlesCanvas active={!lite && !nowPlayingOpen} isPlaying={isPlaying} />
+          <AmbientParticlesCanvas active={showBasicFX && !nowPlayingOpen} isPlaying={isPlaying} />
         </div>
       )}
 
@@ -479,7 +485,7 @@ const MainShell: React.FC = () => {
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 flex items-center justify-center shadow-md shadow-orange-500/25">
               <Disc3
                 size={18}
-                className={`text-white ${!lite && isPlaying ? 'animate-vinyl-spin' : ''}`}
+                className={`text-white ${isFull && isPlaying ? 'animate-vinyl-spin' : ''}`}
               />
             </div>
             <div>
@@ -491,16 +497,30 @@ const MainShell: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={toggleLiteMode}
-              title={lite ? '当前：轻量流畅模式（点击开启炫彩动效）' : '当前：炫彩动效模式（点击切换轻量流畅模式）'}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border text-xs font-medium transition-colors ${
-                lite
+              onClick={cycleMotionMode}
+              title={
+                motionMode === 'full'
+                  ? '当前：炫彩动效（点击切换普通动效）'
+                  : motionMode === 'standard'
+                  ? '当前：普通动效（星空+小狗，点击切换轻量流畅）'
+                  : '当前：轻量流畅（点击开启炫彩动效）'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
+                motionMode === 'lite'
                   ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                  : motionMode === 'standard'
+                  ? 'border-sky-400/35 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                   : 'border-white/10 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
               }`}
             >
-              {lite ? <Zap size={14} /> : <Sparkles size={14} className="text-orange-400" />}
-              <span>{lite ? '轻量' : '动效'}</span>
+              {motionMode === 'lite' ? (
+                <Zap size={14} />
+              ) : motionMode === 'standard' ? (
+                <Star size={14} className="text-sky-300" />
+              ) : (
+                <Sparkles size={14} className="text-orange-400" />
+              )}
+              <span>{motionMode === 'lite' ? '轻量' : motionMode === 'standard' ? '普通' : '炫彩'}</span>
             </button>
 
             <button

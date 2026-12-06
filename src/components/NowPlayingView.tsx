@@ -15,15 +15,16 @@ import {
   ArrowRight,
   Disc3,
   Sparkles,
+  Star,
   Zap,
 } from 'lucide-react';
 import { downloadLyricsLrc } from '../api/downloader';
-import { getQualityLabel } from '../config/appConfig';
+import { getEffectiveMotionMode, getQualityLabel, nextMotionMode } from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
 import { formatTime, getProviderMeta } from '../utils/format';
 import { findActiveLyricIndex } from '../utils/lrcParser';
 import type { ParsedLyricLine } from '../types/music';
-import { CoverImage } from './CoverImage';
+import { DefaultAlbumCover } from './CoverImage';
 import runningDogGif from '../assets/running-dog.gif';
 import runningDogStill from '../assets/running-dog-still.png';
 import {
@@ -98,7 +99,7 @@ const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
           </span>
         )}
 
-        {!lite && isActive && line.words && line.words.length > 0 ? (
+        {isActive && line.words && line.words.length > 0 ? (
           <span
             ref={activeSweepRef}
             data-sweep-mode="words"
@@ -120,7 +121,7 @@ const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
               </span>
             ))}
           </span>
-        ) : !lite && isActive ? (
+        ) : isActive ? (
           <span
             ref={activeSweepRef}
             data-sweep-mode="line"
@@ -133,10 +134,6 @@ const LyricLineRow: React.FC<LyricLineRowProps> = React.memo(
               backgroundPosition: '100% 0%',
             }}
           >
-            {line.text}
-          </span>
-        ) : isActive ? (
-          <span className="block text-lg sm:text-2xl font-bold text-orange-300 leading-snug tracking-tight sm:pr-14">
             {line.text}
           </span>
         ) : (
@@ -183,7 +180,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     startDownload,
   } = usePlayer();
 
-  const lite = config.reducedMotion;
+  const motionMode = getEffectiveMotionMode(config);
+  /** Full dynamic effects (vinyl, radial spectrum, blur, 3D cover, sonar ring) only in 'full' mode */
+  const lite = motionMode !== 'full';
+  /** Stardust sky + running dog enabled in both 'standard' and 'full' modes */
+  const showBasicFX = motionMode !== 'lite';
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -206,6 +207,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   const [mobileTab, setMobileTab] = useState<'cover' | 'lyrics'>('cover');
   const [activeIdx, setActiveIdx] = useState<number>(-1);
   const [lyricOffsetOpen, setLyricOffsetOpen] = useState(false);
+  const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
 
   const songKey = currentSong ? `${currentSong.source}-${currentSong.id}-${currentSong.name}` : '';
   const effectiveDuration = duration || currentSong?.duration || 0;
@@ -264,7 +266,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       }
 
       const sweepEl = activeSweepRef.current;
-      if (!sweepEl || lite) return;
+      if (!sweepEl) return;
       const lyricSec = audioSec + lyricOffset;
       const mode = sweepEl.dataset.sweepMode;
       if (mode === 'line') {
@@ -295,7 +297,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         }
       }
     },
-    [effectiveDuration, lite, lyricOffset, lyricsIsTimed, lyricsLines]
+    [effectiveDuration, lyricOffset, lyricsIsTimed, lyricsLines]
   );
 
   // Sync once on open, track switch, pause/resume, lyric offset change, or active line change
@@ -305,12 +307,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     applyVisualTime(getPreciseTime());
   }, [open, songKey, activeIdx, isPlaying, lite, lyricOffset, lyricsLines, applyVisualTime, getPreciseTime]);
 
-  // Single 100ms interval while playing (zero 60Hz rAF wakeups; halts when paused or tab hidden)
+  // Single 125ms interval while playing (zero 60Hz rAF wakeups; halts when paused or tab hidden)
   useEffect(() => {
     if (!open || !isPlaying) return;
 
     let timerId: number | null = null;
-    const stepMs = lite ? 250 : 125;
+    const stepMs = 125;
 
     const stop = () => {
       if (timerId !== null) {
@@ -423,6 +425,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   if (!open || !currentSong) return null;
 
   const provider = getProviderMeta(currentSong.source);
+  const hasValidCover = Boolean(currentSong.cover && failedCoverSrc !== currentSong.cover);
   const initialAudioTime = getPreciseTime();
   const initialRatio =
     effectiveDuration > 0 ? Math.min(1, Math.max(0, initialAudioTime / effectiveDuration)) : 0;
@@ -466,7 +469,8 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   };
 
   const toggleMotionMode = () => {
-    updateConfig({ ...config, reducedMotion: !config.reducedMotion });
+    const next = nextMotionMode(motionMode);
+    updateConfig({ ...config, motionMode: next, reducedMotion: next === 'lite' });
   };
 
   const showIntroDots =
@@ -510,27 +514,31 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           </div>
 
           {/* Single GPU-translated marker layer for Running Dog + Playhead Orb */}
-          <div
-            ref={(el) => {
-              seekMarkerRefs.current[slot] = el;
-            }}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{ transform: `translate3d(${progressPct.toFixed(2)}%, 0, 0)` }}
-          >
-            <span className="absolute left-0 bottom-[calc(50%-10px)] -translate-x-1/2 select-none">
-              <img
-                src={!lite && isPlaying ? runningDogGif : runningDogStill}
-                alt=""
-                draggable={false}
-                className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
-              />
-            </span>
+          {(showBasicFX || !lite) && (
+            <div
+              ref={(el) => {
+                seekMarkerRefs.current[slot] = el;
+              }}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{ transform: `translate3d(${progressPct.toFixed(2)}%, 0, 0)` }}
+            >
+              {showBasicFX && (
+                <span className="absolute left-0 bottom-[calc(50%-10px)] -translate-x-1/2 select-none">
+                  <img
+                    src={isPlaying ? runningDogGif : runningDogStill}
+                    alt=""
+                    draggable={false}
+                    className="w-11 h-11 sm:w-12 sm:h-12 object-contain"
+                  />
+                </span>
+              )}
 
-            {!lite && (
-              <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150" />
-            )}
-          </div>
+              {!lite && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 group-hover:w-3 group-hover:h-3 rounded-full bg-white shadow-[0_0_12px_rgba(253,186,116,0.95),0_0_24px_rgba(244,63,94,0.6)] transition-[width,height] duration-150" />
+              )}
+            </div>
+          )}
 
           <input
             ref={(el) => {
@@ -669,11 +677,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {!lite ? (
           <>
-            {currentSong.cover ? (
+            {hasValidCover ? (
               <img
                 src={currentSong.cover}
                 alt=""
                 referrerPolicy="no-referrer"
+                onError={() => setFailedCoverSrc(currentSong.cover || null)}
                 className="absolute inset-0 w-full h-full object-cover blur-lg opacity-25 saturate-[1.5] scale-105 transform-gpu"
               />
             ) : (
@@ -689,12 +698,13 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/75" />
 
             {/* Pre-rendered Sprite Stardust Canvas (above dark vignette so stars stay crisp) */}
-            <AmbientParticlesCanvas active={open && !lite} isPlaying={isPlaying} />
+            <AmbientParticlesCanvas active={open && showBasicFX} isPlaying={isPlaying} />
           </>
         ) : (
           <>
             <div className="w-full h-full aurora-bg opacity-80" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/72 to-black/92" />
+            {showBasicFX && <AmbientParticlesCanvas active={open && showBasicFX} isPlaying={isPlaying} />}
           </>
         )}
       </div>
@@ -740,15 +750,31 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           <button
             type="button"
             onClick={toggleMotionMode}
-            title={lite ? '切换至炫彩动效模式' : '切换至轻量流畅模式'}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border transition-colors ${
-              lite
+            title={
+              motionMode === 'full'
+                ? '当前：炫彩动效（点击切换普通动效）'
+                : motionMode === 'standard'
+                ? '当前：普通动效（星空+小狗，点击切换轻量流畅）'
+                : '当前：轻量流畅（点击开启炫彩动效）'
+            }
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+              motionMode === 'lite'
                 ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                : motionMode === 'standard'
+                ? 'border-sky-400/35 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                 : 'border-orange-400/35 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25'
             }`}
           >
-            {lite ? <Zap size={12} /> : <Sparkles size={12} className="text-orange-300" />}
-            <span className="hidden sm:inline">{lite ? '轻量' : '动效'}</span>
+            {motionMode === 'lite' ? (
+              <Zap size={12} />
+            ) : motionMode === 'standard' ? (
+              <Star size={12} className="text-sky-300" />
+            ) : (
+              <Sparkles size={12} className="text-orange-300" />
+            )}
+            <span className="hidden sm:inline">
+              {motionMode === 'lite' ? '轻量' : motionMode === 'standard' ? '普通' : '炫彩'}
+            </span>
           </button>
 
           <span className={`hidden sm:inline-block px-2.5 py-1 rounded-full border ${provider.badgeClass}`}>
@@ -804,16 +830,17 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                     style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
                   >
                     <div className="relative w-16 h-16 sm:w-24 sm:h-24 rounded-full overflow-hidden border-2 border-zinc-900 shadow-inner">
-                      {currentSong.cover ? (
+                      {hasValidCover ? (
                         <img
                           src={currentSong.cover}
                           alt=""
                           referrerPolicy="no-referrer"
+                          onError={() => setFailedCoverSrc(currentSong.cover || null)}
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-orange-500 to-rose-600 flex items-center justify-center">
-                          <Disc3 size={24} className="text-white/80" />
+                        <div className="w-full h-full bg-gradient-to-br from-orange-500 via-rose-500 to-purple-600 flex items-center justify-center">
+                          <Disc3 size={24} className="text-white/90" />
                         </div>
                       )}
                       <div className="absolute inset-0 m-auto w-3 h-3 rounded-full bg-zinc-950 border border-white/25 shadow" />
@@ -888,17 +915,29 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                 ref={coverCardRef}
                 className="relative rounded-2xl transition-transform duration-200 ease-out"
               >
-                <CoverImage
-                  src={currentSong.cover}
-                  alt={currentSong.name}
-                  className={`w-48 h-48 sm:w-68 sm:h-68 ring-1 ring-white/20 ${
+                <div
+                  className={`w-48 h-48 sm:w-68 sm:h-68 rounded-2xl overflow-hidden ring-1 ring-white/20 ${
                     !lite
                       ? 'shadow-[0_16px_36px_rgba(0,0,0,0.78),0_0_24px_rgba(249,115,22,0.16)]'
                       : 'shadow-[0_20px_50px_rgba(0,0,0,0.75)]'
                   }`}
-                  roundedClass="rounded-2xl"
-                  iconSize={56}
-                />
+                >
+                  {hasValidCover ? (
+                    <img
+                      src={currentSong.cover}
+                      alt={currentSong.name}
+                      referrerPolicy="no-referrer"
+                      onError={() => setFailedCoverSrc(currentSong.cover || null)}
+                      className="w-full h-full object-cover bg-zinc-900"
+                    />
+                  ) : (
+                    <DefaultAlbumCover
+                      title={currentSong.name}
+                      animated={!lite}
+                      isPlaying={isPlaying}
+                    />
+                  )}
+                </div>
 
                 {/* Glass Specular Sheen Overlay */}
                 {!lite && (
@@ -942,11 +981,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
               </div>
             )}
 
-            {/* Dynamic 24-Bar Mirrored Equalizer */}
-            {!lite && (
+            {/* Dynamic 24-Bar Mirrored Equalizer (enabled in standard & full modes) */}
+            {showBasicFX && (
               <div className="pt-1.5">
                 <SpectrumWaveBar
-                  active={open && !lite}
+                  active={open && showBasicFX}
                   isPlaying={isPlaying}
                   getPreciseTime={getPreciseTime}
                 />

@@ -16,7 +16,7 @@ import {
   ArrowRight,
   Mic2,
 } from 'lucide-react';
-import { QUALITY_OPTIONS, getQualityLabel } from '../config/appConfig';
+import { QUALITY_OPTIONS, getEffectiveMotionMode, getQualityLabel } from '../config/appConfig';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext';
 import type { QualityLevel } from '../types/music';
 import { formatTime } from '../utils/format';
@@ -56,7 +56,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
   } = usePlayer();
   const { currentTime, duration } = usePlayerTime();
 
-  const lite = config.reducedMotion;
+  const motionMode = getEffectiveMotionMode(config);
+  const lite = motionMode !== 'full';
+  const showDog = motionMode !== 'lite';
   const effectiveDuration = duration || currentSong?.duration || 0;
   const pct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
 
@@ -78,8 +80,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
   return (
     <footer className="fixed bottom-0 inset-x-0 z-30 pointer-events-none sm:px-4 sm:pb-3">
       <div className="relative pointer-events-auto max-w-6xl mx-auto">
-        {/* Running Dog perched right above the top progress bar (outside overflow-hidden so it never clips) */}
-        {currentSong && (
+        {/* Running Dog perched right above the top progress bar (standard & full modes) */}
+        {currentSong && showDog && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 z-20"
@@ -89,7 +91,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenNowPlaying, onToggle
               style={{ left: `${pct}%` }}
             >
               <img
-                src={!lite && isPlaying ? runningDogGif : runningDogStill}
+                src={isPlaying ? runningDogGif : runningDogStill}
                 alt=""
                 draggable={false}
                 className="w-10 h-10 sm:w-11 sm:h-11 object-contain"

@@ -104,12 +104,15 @@ export interface ParsedLyricLine {
   words?: ParsedLyricWord[];
 }
 
+export type MotionMode = 'lite' | 'standard' | 'full';
+
 export interface AppConfig {
   providers: ProviderId[];
   defaultProviders: ProviderId[];
   searchLimit: number;
   quality: QualityLevel;
   reducedMotion: boolean;
+  motionMode?: MotionMode;
 }
 
 export interface DownloadProgress {

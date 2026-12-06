@@ -7,6 +7,7 @@ import {
   Wifi,
   Zap,
   Sparkles,
+  Star,
   ExternalLink,
   Plug,
   PlugZap,
@@ -15,7 +16,7 @@ import {
 import { BRIDGE_SCRIPT_PATH, pingBridge, useBridgeStatus } from '../api/bridgeClient';
 import { openExtVerifyPage } from '../api/extBridgeSource';
 import { searchSongs } from '../api/musicClient';
-import { QUALITY_OPTIONS } from '../config/appConfig';
+import { QUALITY_OPTIONS, getEffectiveMotionMode } from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
 import type { AppConfig, QualityLevel } from '../types/music';
 
@@ -127,41 +128,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
         </div>
 
         <div className="p-5 space-y-5 overflow-y-auto text-sm">
-          {/* Performance / Motion Toggle */}
+          {/* Performance / Motion Toggle (3 tiers: full / standard / lite) */}
           <div className="space-y-2">
             <label className="block text-xs font-medium text-zinc-300">界面性能模式</label>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setDraft({ ...draft, reducedMotion: false })}
-                className={`p-3 rounded-2xl border text-left transition-colors ${
-                  !draft.reducedMotion
-                    ? 'border-orange-500/60 bg-orange-500/15 text-orange-100'
-                    : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <Sparkles size={14} className="text-orange-400" />
-                  <span>炫彩动效</span>
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-1">旋转黑胶与流光歌词</p>
-              </button>
+            <div className="grid grid-cols-3 gap-2">
+              {(() => {
+                const draftMode = getEffectiveMotionMode(draft);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, motionMode: 'full', reducedMotion: false })}
+                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
+                        draftMode === 'full'
+                          ? 'border-orange-500/60 bg-orange-500/15 text-orange-100'
+                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-xs">
+                        <Sparkles size={14} className="text-orange-400 shrink-0" />
+                        <span>炫彩动效</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1">黑胶、光波与全套特效</p>
+                    </button>
 
-              <button
-                type="button"
-                onClick={() => setDraft({ ...draft, reducedMotion: true })}
-                className={`p-3 rounded-2xl border text-left transition-colors ${
-                  draft.reducedMotion
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-100'
-                    : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <Zap size={14} className="text-emerald-400" />
-                  <span>轻量流畅</span>
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-1">关闭动画与模糊，省电不卡顿</p>
-              </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, motionMode: 'standard', reducedMotion: false })}
+                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
+                        draftMode === 'standard'
+                          ? 'border-sky-500/60 bg-sky-500/15 text-sky-100'
+                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-xs">
+                        <Star size={14} className="text-sky-400 shrink-0" />
+                        <span>普通动效</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1">星空、奔跑小狗与条形频谱</p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, motionMode: 'lite', reducedMotion: true })}
+                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
+                        draftMode === 'lite'
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-100'
+                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-xs">
+                        <Zap size={14} className="text-emerald-400 shrink-0" />
+                        <span>轻量流畅</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1">关闭特效，极致省电</p>
+                    </button>
+                  </>
+                );
+              })()}
             </div>
           </div>
 

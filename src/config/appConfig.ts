@@ -1,4 +1,4 @@
-import type { AppConfig, ProviderId, QualityLevel } from '../types/music';
+import type { AppConfig, MotionMode, ProviderId, QualityLevel } from '../types/music';
 
 export const WORKER_PROXY_URL = 'https://music-api.yato.top';
 
@@ -55,6 +55,21 @@ export const QUALITY_OPTIONS: { value: QualityLevel; label: string; short: strin
 
 const STORAGE_KEY = 'music.config.v1';
 
+export function getEffectiveMotionMode(
+  cfg: Pick<AppConfig, 'motionMode' | 'reducedMotion'>
+): MotionMode {
+  if (cfg.motionMode === 'lite' || cfg.motionMode === 'standard' || cfg.motionMode === 'full') {
+    return cfg.motionMode;
+  }
+  return cfg.reducedMotion ? 'lite' : 'standard';
+}
+
+export function nextMotionMode(mode: MotionMode): MotionMode {
+  if (mode === 'full') return 'standard';
+  if (mode === 'standard') return 'lite';
+  return 'full';
+}
+
 export function getDefaultConfig(): AppConfig {
   const prefersReduced =
     typeof window !== 'undefined' &&
@@ -67,6 +82,7 @@ export function getDefaultConfig(): AppConfig {
     searchLimit: 20,
     quality: 2,
     reducedMotion: prefersReduced,
+    motionMode: prefersReduced ? 'lite' : 'standard',
   };
 }
 
@@ -86,6 +102,15 @@ export function loadConfig(): AppConfig {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppConfig>;
+    const motionMode: MotionMode =
+      parsed.motionMode === 'lite' || parsed.motionMode === 'standard' || parsed.motionMode === 'full'
+        ? parsed.motionMode
+        : typeof parsed.reducedMotion === 'boolean'
+        ? parsed.reducedMotion
+          ? 'lite'
+          : 'standard'
+        : defaults.motionMode || 'standard';
+
     return {
       ...defaults,
       providers: sanitizeProviderList(parsed.providers, defaults.providers),
@@ -98,8 +123,8 @@ export function loadConfig(): AppConfig {
         parsed.quality === 1 || parsed.quality === 2 || parsed.quality === 3
           ? parsed.quality
           : defaults.quality,
-      reducedMotion:
-        typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : defaults.reducedMotion,
+      reducedMotion: motionMode === 'lite',
+      motionMode,
     };
   } catch {
     return defaults;

@@ -124,7 +124,8 @@ interface RadialSpectrumCanvasProps {
 
 /**
  * Circular glowing soundwave ring behind the showcase.
- * Driven by a low-frequency 125ms interval (~8fps, zero 60Hz VSync wakeups) and halts when paused or hidden.
+ * VSync-aligned ~30fps rAF pacing (silky smooth, single batched stroke, 1x buffer)
+ * and halts completely when paused or tab is hidden.
  */
 export const RadialSpectrumCanvas: React.FC<RadialSpectrumCanvasProps> = React.memo(
   ({ active, isPlaying, getPreciseTime }) => {
@@ -148,14 +149,15 @@ export const RadialSpectrumCanvas: React.FC<RadialSpectrumCanvasProps> = React.m
 
       const barCount = 48;
       const smoothed = new Float32Array(barCount);
-      let timerId: number | null = null;
+      let rafId = 0;
+      let lastDraw = 0;
       let energy = playingRef.current ? 1 : 0.1;
       let size = 360;
       let ringGrad: CanvasGradient | null = null;
 
       const drawFrame = (now: number) => {
         const targetEnergy = playingRef.current ? 1 : 0.1;
-        energy += (targetEnergy - energy) * 0.28;
+        energy += (targetEnergy - energy) * 0.14;
 
         const t = playingRef.current ? getTimeRef.current() : now * 0.0005;
         const cx = size / 2;
@@ -186,7 +188,7 @@ export const RadialSpectrumCanvas: React.FC<RadialSpectrumCanvasProps> = React.m
           const rawTarget =
             (0.14 + (wave1 * 0.55 + wave2 * 0.45) * (0.55 + sym * 0.45) * (0.72 + beat * 0.45)) *
             energy;
-          smoothed[i] += (rawTarget - smoothed[i]) * 0.42;
+          smoothed[i] += (rawTarget - smoothed[i]) * 0.22;
 
           const len = Math.max(3, smoothed[i] * maxBar);
           ctx.moveTo(cx + cos * baseR, cy + sin * baseR);
@@ -198,25 +200,29 @@ export const RadialSpectrumCanvas: React.FC<RadialSpectrumCanvasProps> = React.m
       };
 
       const stopLoop = () => {
-        if (timerId !== null) {
-          window.clearInterval(timerId);
-          timerId = null;
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
         }
       };
 
-      const startLoop = () => {
-        if (document.hidden || timerId !== null) return;
-        drawFrame(performance.now());
-        timerId = window.setInterval(() => {
-          if (document.hidden) {
-            stopLoop();
+      const tick = (now: number) => {
+        rafId = 0;
+        if (document.hidden) return;
+        if (now - lastDraw >= 32) {
+          lastDraw = now;
+          drawFrame(now);
+          if (!playingRef.current && Math.abs(energy - 0.1) < 0.008) {
             return;
           }
-          drawFrame(performance.now());
-          if (!playingRef.current && Math.abs(energy - 0.1) < 0.01) {
-            stopLoop();
-          }
-        }, 125);
+        }
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      const startLoop = () => {
+        if (document.hidden || rafId) return;
+        lastDraw = 0;
+        rafId = window.requestAnimationFrame(tick);
       };
 
       const setupSize = () => {
@@ -274,8 +280,8 @@ interface SpectrumWaveBarProps {
 }
 
 /**
- * Tiny 216x26 mirrored 24-bar equalizer on a single 1x Canvas (~8fps interval).
- * Uses 1 GPU layer instead of 20 separate 60fps CSS animated layers, and halts when paused or hidden.
+ * Tiny 216x26 mirrored 24-bar equalizer on a single 1x Canvas (VSync-aligned ~25fps).
+ * Uses 1 GPU layer instead of 20 separate CSS animated layers, and halts when paused or hidden.
  */
 export const SpectrumWaveBar: React.FC<SpectrumWaveBarProps> = React.memo(
   ({ active, isPlaying, getPreciseTime }) => {
@@ -299,7 +305,8 @@ export const SpectrumWaveBar: React.FC<SpectrumWaveBarProps> = React.memo(
 
       const bars = 24;
       const heights = new Float32Array(bars);
-      let timerId: number | null = null;
+      let rafId = 0;
+      let lastDraw = 0;
       let energy = playingRef.current ? 1 : 0.12;
 
       const w = 216;
@@ -319,7 +326,7 @@ export const SpectrumWaveBar: React.FC<SpectrumWaveBarProps> = React.memo(
 
       const drawFrame = (now: number) => {
         const targetEnergy = playingRef.current ? 1 : 0.12;
-        energy += (targetEnergy - energy) * 0.28;
+        energy += (targetEnergy - energy) * 0.16;
         const t = playingRef.current ? getTimeRef.current() : now * 0.0004;
 
         ctx.clearRect(0, 0, w, h);
@@ -333,7 +340,7 @@ export const SpectrumWaveBar: React.FC<SpectrumWaveBarProps> = React.memo(
           const v1 = Math.sin(t * 6.4 + idx * 0.58) * 0.5 + 0.5;
           const v2 = Math.cos(t * 10.2 - idx * 0.92) * 0.5 + 0.5;
           const target = (0.15 + (v1 * 0.58 + v2 * 0.42) * arch) * energy;
-          heights[i] += (target - heights[i]) * 0.44;
+          heights[i] += (target - heights[i]) * 0.26;
 
           const barH = Math.max(3, heights[i] * (h - 2));
           const x = i * (barW + gap);
@@ -343,25 +350,29 @@ export const SpectrumWaveBar: React.FC<SpectrumWaveBarProps> = React.memo(
       };
 
       const stopLoop = () => {
-        if (timerId !== null) {
-          window.clearInterval(timerId);
-          timerId = null;
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
         }
       };
 
-      const startLoop = () => {
-        if (document.hidden || timerId !== null) return;
-        drawFrame(performance.now());
-        timerId = window.setInterval(() => {
-          if (document.hidden) {
-            stopLoop();
+      const tick = (now: number) => {
+        rafId = 0;
+        if (document.hidden) return;
+        if (now - lastDraw >= 40) {
+          lastDraw = now;
+          drawFrame(now);
+          if (!playingRef.current && Math.abs(energy - 0.12) < 0.008) {
             return;
           }
-          drawFrame(performance.now());
-          if (!playingRef.current && Math.abs(energy - 0.12) < 0.01) {
-            stopLoop();
-          }
-        }, 125);
+        }
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      const startLoop = () => {
+        if (document.hidden || rafId) return;
+        lastDraw = 0;
+        rafId = window.requestAnimationFrame(tick);
       };
 
       const onVisibilityChange = () => {
