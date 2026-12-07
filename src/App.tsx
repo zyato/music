@@ -105,7 +105,7 @@ function loadHistory(): string[] {
 }
 
 const MainShell: React.FC = () => {
-  const { config, updateConfig, isPlaying, playQueue } = usePlayer();
+  const { config, updateConfig, currentSong, isPlaying, playQueue } = usePlayer();
   const motionMode = getEffectiveMotionMode(config);
   const isLite = motionMode === 'lite';
   const isFull = motionMode === 'full';
@@ -150,6 +150,86 @@ const MainShell: React.FC = () => {
   const [queueOpen, setQueueOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+
+  const nowPlayingOpenRef = useRef(false);
+  const pushedNowPlayingHistoryRef = useRef(false);
+  const ignoreNextPopStateRef = useRef(0);
+  const currentSongRef = useRef<Song | null>(currentSong);
+  currentSongRef.current = currentSong;
+
+  const openNowPlaying = useCallback(() => {
+    if (nowPlayingOpenRef.current || !currentSongRef.current) return;
+    nowPlayingOpenRef.current = true;
+    setNowPlayingOpen(true);
+    try {
+      const curState =
+        typeof window.history.state === 'object' && window.history.state !== null
+          ? (window.history.state as Record<string, unknown>)
+          : {};
+      if (curState.musicOverlay !== 'now-playing') {
+        window.history.pushState({ ...curState, musicOverlay: 'now-playing' }, '');
+      }
+      pushedNowPlayingHistoryRef.current = true;
+    } catch {
+      // Ignore History API restrictions in embedded webviews
+    }
+  }, []);
+
+  const closeNowPlaying = useCallback(() => {
+    if (!nowPlayingOpenRef.current) return;
+    nowPlayingOpenRef.current = false;
+    setNowPlayingOpen(false);
+    if (pushedNowPlayingHistoryRef.current) {
+      pushedNowPlayingHistoryRef.current = false;
+      try {
+        const curState = window.history.state as { musicOverlay?: unknown } | null;
+        if (curState?.musicOverlay === 'now-playing') {
+          ignoreNextPopStateRef.current += 1;
+          window.history.back();
+        }
+      } catch {
+        ignoreNextPopStateRef.current = 0;
+      }
+    }
+  }, []);
+
+  // Sync mobile edge-swipe back gesture & hardware Back button with NowPlayingView
+  useEffect(() => {
+    try {
+      const initState = window.history.state as Record<string, unknown> | null;
+      if (initState && initState.musicOverlay === 'now-playing') {
+        window.history.replaceState({ ...initState, musicOverlay: null }, '');
+      }
+    } catch {
+      // ignore
+    }
+
+    const onPopState = (e: PopStateEvent) => {
+      if (ignoreNextPopStateRef.current > 0) {
+        ignoreNextPopStateRef.current -= 1;
+        return;
+      }
+      const nextState = e.state as { musicOverlay?: unknown } | null;
+      if (nextState?.musicOverlay === 'now-playing' && currentSongRef.current) {
+        pushedNowPlayingHistoryRef.current = true;
+        nowPlayingOpenRef.current = true;
+        setNowPlayingOpen(true);
+      } else if (nowPlayingOpenRef.current) {
+        pushedNowPlayingHistoryRef.current = false;
+        nowPlayingOpenRef.current = false;
+        setNowPlayingOpen(false);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (nowPlayingOpen && !currentSong) {
+      closeNowPlaying();
+    }
+  }, [closeNowPlaying, currentSong, nowPlayingOpen]);
 
   useEffect(() => {
     const onScroll = () => {
@@ -1195,11 +1275,11 @@ const MainShell: React.FC = () => {
       <DownloadsToast />
       {!nowPlayingOpen && (
         <PlayerBar
-          onOpenNowPlaying={() => setNowPlayingOpen(true)}
+          onOpenNowPlaying={openNowPlaying}
           onToggleQueue={() => setQueueOpen((v) => !v)}
         />
       )}
-      <NowPlayingView open={nowPlayingOpen} onClose={() => setNowPlayingOpen(false)} />
+      <NowPlayingView open={nowPlayingOpen} onClose={closeNowPlaying} />
       <QueueDrawer open={queueOpen} onClose={() => setQueueOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <DownloadQualityModal />

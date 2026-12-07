@@ -12,6 +12,9 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Volume1,
+  Volume2,
+  VolumeX,
   ArrowRight,
   Disc3,
   Sparkles,
@@ -163,6 +166,8 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     trackError,
     getPreciseTime,
     duration,
+    volume,
+    muted,
     playMode,
     lyricsRaw,
     lyricsLines,
@@ -176,6 +181,8 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     seek,
     next,
     prev,
+    setVolume,
+    toggleMute,
     cyclePlayMode,
     startDownload,
   } = usePlayer();
@@ -207,7 +214,9 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   const [mobileTab, setMobileTab] = useState<'cover' | 'lyrics'>('cover');
   const [activeIdx, setActiveIdx] = useState<number>(-1);
   const [lyricOffsetOpen, setLyricOffsetOpen] = useState(false);
+  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
+  const volumePopoverRef = useRef<HTMLDivElement | null>(null);
 
   const songKey = currentSong ? `${currentSong.source}-${currentSong.id}-${currentSong.name}` : '';
   const effectiveDuration = duration || currentSong?.duration || 0;
@@ -400,13 +409,34 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setVolumePopoverOpen(false);
+      return;
+    }
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !downloadPromptSong) onClose();
+      if (e.key === 'Escape' && !downloadPromptSong) {
+        if (volumePopoverOpen) {
+          setVolumePopoverOpen(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [open, onClose, downloadPromptSong]);
+  }, [open, onClose, downloadPromptSong, volumePopoverOpen]);
+
+  useEffect(() => {
+    if (!volumePopoverOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && !volumePopoverRef.current?.contains(target)) {
+        setVolumePopoverOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [volumePopoverOpen]);
 
   const setRowRef = useCallback((index: number, el: HTMLButtonElement | null) => {
     lineRefs.current[index] = el;
@@ -490,6 +520,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
       ? '同步'
       : `${lyricOffset > 0 ? '+' : ''}${lyricOffset.toFixed(1)}s`;
 
+  const effectiveVolume = muted ? 0 : volume;
+  const volumePercent = Math.round(effectiveVolume * 100);
+  const VolumeIcon =
+    muted || effectiveVolume === 0 ? VolumeX : effectiveVolume < 0.5 ? Volume1 : Volume2;
+
   const renderControlsBlock = (slot: 0 | 1) => (
     <div className="w-full max-w-md mx-auto space-y-3 sm:space-y-4">
       {trackError && (
@@ -570,76 +605,82 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         </div>
       </div>
 
-      {/* Primary Controls */}
-      <div className="flex items-center justify-center gap-4 sm:gap-5">
-        <button
-          type="button"
-          onClick={cyclePlayMode}
-          title="切换播放模式"
-          className="p-2.5 rounded-full text-zinc-300/80 hover:text-white hover:bg-white/12 active:scale-95 transition-all"
-        >
-          {playMode === 'single' ? (
-            <Repeat1 size={18} className="text-orange-400" />
-          ) : playMode === 'shuffle' ? (
-            <Shuffle size={18} className="text-orange-400" />
-          ) : playMode === 'sequence' ? (
-            <ArrowRight size={18} />
-          ) : (
-            <Repeat size={18} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={prev}
-          className="p-3 rounded-full text-zinc-100 hover:text-white hover:bg-white/12 active:scale-90 transition-all"
-          title="上一曲"
-        >
-          <SkipBack size={22} />
-        </button>
-
-        {/* Hero Play/Pause Button with Single Sonar Pulse Ring */}
-        <div className="relative flex items-center justify-center">
-          {!lite && isPlaying && (
-            <span className="pointer-events-none absolute inset-0 rounded-full border border-orange-400/50 animate-sonar-ring" />
-          )}
+      {/* Primary Controls: 3-column symmetric grid keeps Prev / Play / Next strictly centered */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center w-full">
+        <div className="flex items-center justify-end pr-4 sm:pr-5">
           <button
             type="button"
-            onClick={togglePlay}
-            className={`relative z-10 w-14 h-14 sm:w-[62px] sm:h-[62px] flex items-center justify-center rounded-full bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 text-white ring-1 ring-white/25 hover:brightness-110 hover:scale-105 active:scale-95 transition-all ${
-              !lite
-                ? 'shadow-[0_0_32px_rgba(249,115,22,0.55),0_8px_24px_rgba(244,63,94,0.35)]'
-                : 'shadow-lg shadow-orange-500/35'
-            }`}
-            title={isPlaying ? '暂停' : '播放'}
+            onClick={cyclePlayMode}
+            title="切换播放模式"
+            className="p-2.5 rounded-full text-zinc-300/80 hover:text-white hover:bg-white/12 active:scale-95 transition-all"
           >
-            {isLoadingTrack ? (
-              <Loader2 size={24} className="animate-spin" />
-            ) : isPlaying ? (
-              <Pause size={24} className="fill-current" />
+            {playMode === 'single' ? (
+              <Repeat1 size={18} className="text-orange-400" />
+            ) : playMode === 'shuffle' ? (
+              <Shuffle size={18} className="text-orange-400" />
+            ) : playMode === 'sequence' ? (
+              <ArrowRight size={18} />
             ) : (
-              <Play size={24} className="fill-current ml-0.5" />
+              <Repeat size={18} />
             )}
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={next}
-          className="p-3 rounded-full text-zinc-100 hover:text-white hover:bg-white/12 active:scale-90 transition-all"
-          title="下一曲"
-        >
-          <SkipForward size={22} />
-        </button>
+        <div className="flex items-center justify-center gap-4 sm:gap-5">
+          <button
+            type="button"
+            onClick={prev}
+            className="p-3 rounded-full text-zinc-100 hover:text-white hover:bg-white/12 active:scale-90 transition-all"
+            title="上一曲"
+          >
+            <SkipBack size={22} />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => startDownload(currentSong)}
-          className="p-2.5 rounded-full text-zinc-300/80 hover:text-orange-300 hover:bg-white/12 active:scale-95 transition-all"
-          title="下载歌曲（附带封面与歌词）"
-        >
-          <Download size={18} />
-        </button>
+          {/* Hero Play/Pause Button with Single Sonar Pulse Ring */}
+          <div className="relative flex items-center justify-center">
+            {!lite && isPlaying && (
+              <span className="pointer-events-none absolute inset-0 rounded-full border border-orange-400/50 animate-sonar-ring" />
+            )}
+            <button
+              type="button"
+              onClick={togglePlay}
+              className={`relative z-10 w-14 h-14 sm:w-[62px] sm:h-[62px] flex items-center justify-center rounded-full bg-gradient-to-tr from-orange-500 via-rose-500 to-amber-400 text-white ring-1 ring-white/25 hover:brightness-110 hover:scale-105 active:scale-95 transition-all ${
+                !lite
+                  ? 'shadow-[0_0_32px_rgba(249,115,22,0.55),0_8px_24px_rgba(244,63,94,0.35)]'
+                  : 'shadow-lg shadow-orange-500/35'
+              }`}
+              title={isPlaying ? '暂停' : '播放'}
+            >
+              {isLoadingTrack ? (
+                <Loader2 size={24} className="animate-spin" />
+              ) : isPlaying ? (
+                <Pause size={24} className="fill-current" />
+              ) : (
+                <Play size={24} className="fill-current ml-0.5" />
+              )}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={next}
+            className="p-3 rounded-full text-zinc-100 hover:text-white hover:bg-white/12 active:scale-90 transition-all"
+            title="下一曲"
+          >
+            <SkipForward size={22} />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-start pl-4 sm:pl-5">
+          <button
+            type="button"
+            onClick={() => startDownload(currentSong)}
+            className="p-2.5 rounded-full text-zinc-300/80 hover:text-orange-300 hover:bg-white/12 active:scale-95 transition-all"
+            title="下载歌曲（附带封面与歌词）"
+          >
+            <Download size={18} />
+          </button>
+        </div>
       </div>
 
       {/* Desktop extra action pills */}
@@ -709,23 +750,25 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         )}
       </div>
 
-      {/* Top Bar with Mobile Switcher & Quick Motion Toggle */}
-      <div className="relative z-10 shrink-0 flex items-center justify-between px-4 sm:px-10 py-3 sm:py-4 gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/12 text-xs font-medium text-zinc-100 transition-colors"
-        >
-          <ChevronDown size={16} />
-          <span className="hidden sm:inline">收起</span>
-        </button>
+      {/* Top Bar with Mobile Switcher, Subtle Volume Trigger & Quick Motion Toggle */}
+      <div className="relative z-30 shrink-0 grid grid-cols-[1fr_auto_1fr] lg:flex items-center justify-between px-4 sm:px-10 py-3 sm:py-4 gap-1.5 sm:gap-2">
+        <div className="flex items-center justify-start">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/12 text-xs font-medium text-zinc-100 transition-colors"
+          >
+            <ChevronDown size={16} />
+            <span className="hidden sm:inline">收起</span>
+          </button>
+        </div>
 
-        {/* Mobile segmented switcher: Cover | Lyrics */}
+        {/* Mobile segmented switcher: Cover | Lyrics (strictly centered on mobile) */}
         <div className="lg:hidden inline-flex p-0.5 rounded-full bg-white/[0.09] border border-white/12">
           <button
             type="button"
             onClick={() => setMobileTab('cover')}
-            className={`px-4 py-1 rounded-full text-xs font-medium transition-all ${
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-all ${
               mobileTab === 'cover'
                 ? 'bg-gradient-to-r from-orange-500/80 to-rose-500/80 text-white shadow'
                 : 'text-zinc-300'
@@ -736,7 +779,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           <button
             type="button"
             onClick={() => setMobileTab('lyrics')}
-            className={`px-4 py-1 rounded-full text-xs font-medium transition-all ${
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-all ${
               mobileTab === 'lyrics'
                 ? 'bg-gradient-to-r from-orange-500/80 to-rose-500/80 text-white shadow'
                 : 'text-zinc-300'
@@ -746,7 +789,76 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 text-xs">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 text-xs">
+          {/* Compact Top-Right Volume Button + Downward Popover */}
+          <div
+            ref={volumePopoverRef}
+            onWheel={(e) => {
+              if (e.deltaY === 0) return;
+              e.preventDefault();
+              setVolume(effectiveVolume + (e.deltaY < 0 ? 0.05 : -0.05));
+            }}
+            className="relative"
+          >
+            <button
+              type="button"
+              onClick={() => setVolumePopoverOpen((v) => !v)}
+              title={`音量 ${volumePercent}%（滚轮可调）`}
+              aria-label="音量调节"
+              className={`inline-flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                volumePopoverOpen
+                  ? 'border-white/25 bg-white/[0.16] text-white'
+                  : muted || effectiveVolume === 0
+                  ? 'border-white/12 bg-white/[0.07] text-zinc-400 hover:bg-white/[0.14] hover:text-white'
+                  : 'border-white/12 bg-white/[0.09] text-zinc-200 hover:bg-white/[0.16] hover:text-white'
+              }`}
+            >
+              <VolumeIcon size={13} />
+            </button>
+
+            {volumePopoverOpen && (
+              <div className="absolute right-0 top-full mt-2 z-40 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-zinc-950/92 border border-white/14 shadow-2xl shadow-black/70 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  title={muted || effectiveVolume === 0 ? '取消静音' : '静音'}
+                  aria-label={muted || effectiveVolume === 0 ? '取消静音' : '静音'}
+                  className="text-zinc-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+                >
+                  <VolumeIcon size={15} />
+                </button>
+
+                <div className="relative w-28 sm:w-32 h-5 flex items-center">
+                  <div className="w-full h-1 rounded-full bg-white/18 overflow-hidden">
+                    <div
+                      className="h-full origin-left rounded-full bg-white/85"
+                      style={{ transform: `scaleX(${effectiveVolume.toFixed(3)})` }}
+                    />
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow"
+                    style={{ left: `${volumePercent}%` }}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={effectiveVolume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    aria-label="调整音量"
+                    className="music-slider absolute inset-0 w-full h-full cursor-pointer opacity-0"
+                  />
+                </div>
+
+                <span className="w-7 text-right text-[11px] text-zinc-300 tabular-nums select-none shrink-0">
+                  {volumePercent}%
+                </span>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={toggleMotionMode}
@@ -757,7 +869,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
                 ? '当前：普通动效（星空+小狗，点击切换轻量流畅）'
                 : '当前：轻量流畅（点击开启炫彩动效）'
             }
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
               motionMode === 'lite'
                 ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
                 : motionMode === 'standard'
@@ -781,7 +893,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             {provider.label}
           </span>
           {grantedQuality > 0 && (
-            <span className="px-2.5 py-1 rounded-full border border-orange-400/35 bg-orange-500/15 text-orange-200 font-semibold">
+            <span className="px-2 sm:px-2.5 py-1 rounded-full border border-orange-400/35 bg-orange-500/15 text-orange-200 font-semibold">
               {getQualityLabel(grantedQuality)}
             </span>
           )}

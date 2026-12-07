@@ -16,6 +16,25 @@ import type {
 import { parseLrc } from '../utils/lrcParser';
 
 const QUEUE_STORAGE_KEY = 'music.queue.v1';
+const VOLUME_STORAGE_KEY = 'music.volume.v1';
+const DEFAULT_VOLUME = 0.85;
+
+function loadSavedVolume(): { volume: number; muted: boolean } {
+  if (typeof window === 'undefined') return { volume: DEFAULT_VOLUME, muted: false };
+  try {
+    const raw = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (!raw) return { volume: DEFAULT_VOLUME, muted: false };
+    const parsed = JSON.parse(raw) as { volume?: unknown; muted?: unknown };
+    const vol =
+      typeof parsed?.volume === 'number' && Number.isFinite(parsed.volume)
+        ? Math.max(0, Math.min(1, parsed.volume))
+        : DEFAULT_VOLUME;
+    const muted = typeof parsed?.muted === 'boolean' ? parsed.muted : vol === 0;
+    return { volume: vol, muted };
+  } catch {
+    return { volume: DEFAULT_VOLUME, muted: false };
+  }
+}
 
 interface PlayerContextValue {
   config: AppConfig;
@@ -92,8 +111,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [trackError, setTrackError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
-  const [volume, setVolumeState] = useState<number>(0.85);
-  const [muted, setMuted] = useState<boolean>(false);
+  const initialVolState = useMemo(() => loadSavedVolume(), []);
+  const [volume, setVolumeState] = useState<number>(initialVolState.volume);
+  const [muted, setMuted] = useState<boolean>(initialVolState.muted);
   const [playMode, setPlayMode] = useState<PlayMode>('loop');
 
   const [lyricsRaw, setLyricsRaw] = useState<string>('');
@@ -109,11 +129,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const queueRef = useRef<Song[]>(queue);
   const currentIndexRef = useRef<number>(currentIndex);
   const playModeRef = useRef<PlayMode>(playMode);
+  const volumeRef = useRef<number>(volume);
+  const lastNonZeroVolumeRef = useRef<number>(volume > 0 ? volume : DEFAULT_VOLUME);
 
   configRef.current = config;
   queueRef.current = queue;
   currentIndexRef.current = currentIndex;
   playModeRef.current = playMode;
+  volumeRef.current = volume;
 
   const currentSong = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
 
@@ -134,11 +157,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [queue]);
 
+  // Persist volume & mute preference
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VOLUME_STORAGE_KEY, JSON.stringify({ volume, muted }));
+    } catch {
+      // ignore storage errors
+    }
+  }, [volume, muted]);
+
   // Initialize single persistent Audio instance
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'auto';
     audio.volume = volume;
+    audio.muted = muted;
     audioRef.current = audio;
 
     const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
@@ -454,7 +487,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const setVolume = useCallback((vol: number) => {
-    const clamped = Math.max(0, Math.min(1, vol));
+    if (!Number.isFinite(vol)) return;
+    const clamped = Math.round(Math.max(0, Math.min(1, vol)) * 100) / 100;
+    if (clamped > 0) {
+      lastNonZeroVolumeRef.current = clamped;
+    }
     setVolumeState(clamped);
     setMuted(clamped === 0);
     if (audioRef.current) {
@@ -465,9 +502,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
-      const nextMuted = !prev;
-      if (audioRef.current) audioRef.current.muted = nextMuted;
-      return nextMuted;
+      if (prev || volumeRef.current === 0) {
+        const restored = volumeRef.current > 0 ? volumeRef.current : lastNonZeroVolumeRef.current || DEFAULT_VOLUME;
+        setVolumeState(restored);
+        if (audioRef.current) {
+          audioRef.current.volume = restored;
+          audioRef.current.muted = false;
+        }
+        return false;
+      }
+      if (audioRef.current) {
+        audioRef.current.muted = true;
+      }
+      return true;
     });
   }, []);
 
@@ -521,11 +568,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  // Global keyboard shortcuts (Space / Left / Right) when focus is not in an input
+  // Global keyboard shortcuts (Space / Left / Right / Up / Down) when focus is not in an input
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
@@ -535,11 +583,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
         seek((audioRef.current?.currentTime || 0) - 5);
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        setVolume(volumeRef.current + 0.05);
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        setVolume(volumeRef.current - 0.05);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [seek, togglePlay]);
+  }, [seek, setVolume, togglePlay]);
 
   const downloads = useMemo(() => Object.values(downloadsMap), [downloadsMap]);
 
