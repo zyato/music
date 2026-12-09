@@ -48,11 +48,16 @@
 }
 
 /* --- Lightweight / Performance Mode: disables heavy animations & backdrop-blur --- */
-.perf-lite *,
+.perf-lite *:not(.animate-spin),
 .perf-lite *::before,
 .perf-lite *::after {
   animation-duration: 0.001ms !important;
   animation-iteration-count: 1 !important;
+}
+
+.perf-lite *,
+.perf-lite *::before,
+.perf-lite *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
