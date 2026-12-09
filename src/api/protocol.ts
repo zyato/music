@@ -242,7 +242,7 @@ export function buildEnvelope(
     ...params,
     event,
     platform: options.platform || 'android',
-    version: options.version || '4.0.0',
+    version: options.version || '4.0.2',
     requestTime: options.requestTime ?? Math.floor(Date.now() / 1000),
     requestNonce: options.requestNonce ?? randomNonceHex(16),
   };

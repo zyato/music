@@ -75,6 +75,7 @@ function devGatewayPlugin(env: Record<string, string>): Plugin {
             UPSTREAM_GATEWAY: env.UPSTREAM_GATEWAY || '',
             UPSTREAM_SIGN_KEY: env.UPSTREAM_SIGN_KEY || '',
             UPSTREAM_XOR_KEY: env.UPSTREAM_XOR_KEY || '',
+            UPSTREAM_VERSION: env.UPSTREAM_VERSION || '4.0.2',
             BRIDGE_UPSTREAM_ORIGIN: env.BRIDGE_UPSTREAM_ORIGIN || '',
             BRIDGE_API_ORIGIN: env.BRIDGE_API_ORIGIN || '',
             BRIDGE_CN_ORIGIN: env.BRIDGE_CN_ORIGIN || '',

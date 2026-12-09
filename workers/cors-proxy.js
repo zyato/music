@@ -174,7 +174,7 @@ async function defaultGatewayAdapter(request, env, origin) {
     ...params,
     event,
     platform: 'android',
-    version: '4.0.0',
+    version: (env.UPSTREAM_VERSION || '4.0.2').trim(),
     requestTime: Math.floor(Date.now() / 1000),
     requestNonce: randomHex(16),
   };
