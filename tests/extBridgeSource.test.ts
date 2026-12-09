@@ -23,9 +23,9 @@ import {
 import { getProviderMeta } from '../src/utils/format';
 
 describe('Extended bridge source adapter & helpers', () => {
-  it('partitions 7 active extended providers and 6 inactive providers and routes domestic/api origins', () => {
-    expect(EXT_ACTIVE_PROVIDERS.length).toBe(7);
-    expect(EXT_INACTIVE_PROVIDERS.length).toBe(6);
+  it('partitions 9 active extended providers and 4 inactive providers and routes domestic/api origins', () => {
+    expect(EXT_ACTIVE_PROVIDERS.length).toBe(9);
+    expect(EXT_INACTIVE_PROVIDERS.length).toBe(4);
     expect(EXT_PROVIDERS.length).toBe(13);
     for (const p of EXT_PROVIDERS) {
       if (p.group === 'bridge') {
@@ -43,8 +43,8 @@ describe('Extended bridge source adapter & helpers', () => {
     expect(isExtCnProvider('ext_cn_netease')).toBe(true);
     expect(isExtCnProvider('ext_cn_embeat')).toBe(true);
     expect(isExtCnProvider('ext_netease')).toBe(false);
-    expect(shouldUseExtApiSubdomain('ext_joox')).toBe(true);
-    expect(shouldUseExtApiSubdomain('ext_bilibili')).toBe(true);
+    expect(shouldUseExtApiSubdomain('ext_joox')).toBe(false);
+    expect(shouldUseExtApiSubdomain('ext_bilibili')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_netease')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_cn_netease')).toBe(false);
     expect(shouldUseExtApiSubdomain('ext_cn_embeat')).toBe(false);
@@ -55,9 +55,9 @@ describe('Extended bridge source adapter & helpers', () => {
   it('computes deterministic custom MD5 signature and URL encoding', () => {
     expect(extUrlEncode("a(b)*'!")).toBe('a%28b%29%2A%27%21');
     const hash = extCustomMd5('179645543|example.test|20261122|hello');
-    expect(hash).toMatch(/^[0-9a-f]{32}$/);
+    expect(hash).toBe('f699bf1bf834829c67420500121f6ae0');
     expect(computeExtSignature(extUrlEncode('hello'), 1796455430, '2026.11.22', 'example.test')).toBe(
-      hash.slice(-8).toUpperCase()
+      '121F6AE0'
     );
   });
 

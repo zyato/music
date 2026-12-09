@@ -262,7 +262,6 @@ async function bridgeConfigAdapter(request, env, origin) {
 const TABOS_ALLOWED_SOURCES = new Set(['netease', 'qq', 'kuwo', 'kugou']);
 const TABOS_SESSION_TTL_BUFFER_MS = 60_000;
 let tabosSessionCache = null;
-let tabosSessionPromise = null;
 
 function base64UrlEncode(buf) {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -575,21 +574,11 @@ async function ensureTabosSession(tabosOrigin, forceRefresh = false) {
   ) {
     return tabosSessionCache;
   }
-  if (!forceRefresh && tabosSessionPromise) {
-    return tabosSessionPromise;
-  }
-  const pending = createTabosSession(tabosOrigin)
-    .then((sess) => {
-      tabosSessionCache = sess;
-      return sess;
-    })
-    .finally(() => {
-      if (tabosSessionPromise === pending) {
-        tabosSessionPromise = null;
-      }
-    });
-  tabosSessionPromise = pending;
-  return pending;
+  // Never share an in-flight Promise across Worker requests: if the creating request ends
+  // early, Cloudflare Workers rejects cross-request promise resolution permanently.
+  const sess = await createTabosSession(tabosOrigin);
+  tabosSessionCache = sess;
+  return sess;
 }
 
 async function tabosSecureGet(tabosOrigin, pathAndQuery) {

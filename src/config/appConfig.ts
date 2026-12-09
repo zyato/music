@@ -24,7 +24,9 @@ export const EXT_ACTIVE_PROVIDERS: ProviderOption[] = [
   { id: 'ext_cn_netease', label: '婉约-gdcn', desc: '国内扩展音源 · 婉约（免翻墙）', group: 'bridge' },
   { id: 'ext_cn_embeat', label: 'Embeat-gdcn', desc: '国内扩展音源 · Embeat（免翻墙）', group: 'bridge' },
   { id: 'ext_netease', label: '婉约-gdos', desc: '海外扩展音源 · 婉约', group: 'bridge' },
+  { id: 'ext_kuwo', label: '渴望-gdos', desc: '海外扩展音源 · 渴望（支持 FLAC）', group: 'bridge' },
   { id: 'ext_joox', label: 'JooX-gdos', desc: '海外扩展音源 · JooX', group: 'bridge' },
+  { id: 'ext_apple', label: 'AM-gdos', desc: '海外扩展音源 · AM', group: 'bridge' },
   { id: 'ext_ytmusic', label: 'YTM-gdos', desc: '海外扩展音源 · YTM', group: 'bridge' },
   { id: 'ext_embeat', label: 'Embeat-gdos', desc: '海外扩展音源 · Embeat', group: 'bridge' },
   { id: 'ext_bilibili', label: 'Bilibili-gdos', desc: '海外扩展音源 · Bilibili', group: 'bridge' },
@@ -33,10 +35,8 @@ export const EXT_ACTIVE_PROVIDERS: ProviderOption[] = [
 export const EXT_INACTIVE_PROVIDERS: ProviderOption[] = [
   { id: 'sou', label: '聚合-zp', desc: '聚合上游音源（暂失效）', group: 'builtin', inactive: true },
   { id: 'ext_tencent', label: '清泉-gdos', desc: '扩展音源 · 清泉（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_kuwo', label: '渴望-gdos', desc: '扩展音源 · 渴望（暂失效）', group: 'bridge', inactive: true },
   { id: 'ext_kugou', label: '空港-gdos', desc: '扩展音源 · 空港（暂失效）', group: 'bridge', inactive: true },
   { id: 'ext_migu', label: '蘑菇-gdos', desc: '扩展音源 · 蘑菇（暂失效）', group: 'bridge', inactive: true },
-  { id: 'ext_apple', label: 'AM-gdos', desc: '扩展音源 · AM（暂失效）', group: 'bridge', inactive: true },
 ];
 
 export const EXT_PROVIDERS: ProviderOption[] = [...EXT_ACTIVE_PROVIDERS, ...EXT_INACTIVE_PROVIDERS];

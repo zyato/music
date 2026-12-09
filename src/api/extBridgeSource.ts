@@ -12,8 +12,8 @@ export interface ExtBridgeRuntimeConfig {
 }
 
 const DEFAULT_PROTOCOL_VERSION = '2026.11.22';
-/** Sources verified to return live results on the API subdomain (no s= signature required). */
-const API_SUBDOMAIN_SOURCES = new Set(['joox', 'bilibili']);
+/** Sources routed to the API subdomain (empty: API subdomain returns 521; all sources use main host with s= signature). */
+const API_SUBDOMAIN_SOURCES = new Set<string>();
 const picUrlCache = new Map<string, string>();
 let runtimeConfigCache: ExtBridgeRuntimeConfig | null = null;
 let runtimeConfigPromise: Promise<ExtBridgeRuntimeConfig> | null = null;
@@ -92,7 +92,7 @@ function ii(a: number, b: number, c: number, d: number, x: number, s: number, t:
 
 /**
  * Custom MD5 variant used by the extended bridge source protocol
- * (round 45 uses constant -1794258191 / 0x950dcaf1).
+ * (round 6 uses constant 608370073 / 0x2442fd99; updated 2026-12-07).
  */
 export function extCustomMd5(input: string): string {
   const utf8 = new TextEncoder().encode(input);
@@ -130,7 +130,7 @@ export function extCustomMd5(input: string): string {
     b = ff(b, c, d, a, x[3], 22, -1044525330);
     a = ff(a, b, c, d, x[4], 7, -176418897);
     d = ff(d, a, b, c, x[5], 12, 1200080426);
-    c = ff(c, d, a, b, x[6], 17, -1473231341);
+    c = ff(c, d, a, b, x[6], 17, 608370073);
     b = ff(b, c, d, a, x[7], 22, -45705983);
     a = ff(a, b, c, d, x[8], 7, 1770035416);
     d = ff(d, a, b, c, x[9], 12, -1958414417);
@@ -173,7 +173,7 @@ export function extCustomMd5(input: string): string {
     c = hh(c, d, a, b, x[3], 16, -722521979);
     b = hh(b, c, d, a, x[6], 23, 76029189);
     a = hh(a, b, c, d, x[9], 4, -640364487);
-    d = hh(d, a, b, c, x[12], 11, -1794258191);
+    d = hh(d, a, b, c, x[12], 11, -421815835);
     c = hh(c, d, a, b, x[15], 16, 530742520);
     b = hh(b, c, d, a, x[2], 23, -995338651);
 
@@ -523,18 +523,21 @@ export async function getExtPlayUrl(
       const parsed = parseExtJson<{ url?: string; br?: number | string; size?: number | string }>(
         text
       );
-      const audioUrl = typeof parsed.url === 'string' ? parsed.url.trim() : '';
+      const rawAudioUrl = typeof parsed.url === 'string' ? parsed.url.trim() : '';
       const rawBr = Number(parsed.br);
       const sizeKbOrBytes = Number(parsed.size) || 0;
-      const isBareRootUrl = (() => {
+      // Some cached sources (e.g. ext_apple) return a relative path such as `cache/...m4a`.
+      const resolvedAudioUrl = (() => {
+        if (!rawAudioUrl) return '';
         try {
-          const u = new URL(audioUrl);
-          return u.pathname === '/' && !u.search;
+          const u = new URL(rawAudioUrl, `${baseOrigin}/`);
+          if (u.pathname === '/' && !u.search) return '';
+          return u.toString();
         } catch {
-          return true;
+          return '';
         }
       })();
-      if (audioUrl && !isBareRootUrl && (rawBr > 0 || sizeKbOrBytes > 0)) {
+      if (resolvedAudioUrl && (rawBr > 0 || sizeKbOrBytes > 0)) {
         const grantedBr = rawBr > 0 ? rawBr : br;
         const fileSize =
           sizeKbOrBytes > 0 && sizeKbOrBytes < 100_000
@@ -542,7 +545,7 @@ export async function getExtPlayUrl(
             : Math.round(sizeKbOrBytes);
 
         return {
-          url: upgradeToHttps(audioUrl),
+          url: upgradeToHttps(resolvedAudioUrl),
           quality: mapExtBitrateToQuality(grantedBr, quality),
           fileSize,
         };
@@ -588,7 +591,15 @@ export async function getExtPicUrl(
 
   const text = await fetchExtApi(baseOrigin, qs, useApiSubdomain, signal);
   const parsed = parseExtJson<{ url?: string }>(text);
-  const picUrl = typeof parsed.url === 'string' ? upgradeToHttps(parsed.url.trim()) : '';
+  const rawPicUrl = typeof parsed.url === 'string' ? parsed.url.trim() : '';
+  const picUrl = (() => {
+    if (!rawPicUrl) return '';
+    try {
+      return upgradeToHttps(new URL(rawPicUrl, `${baseOrigin}/`).toString());
+    } catch {
+      return upgradeToHttps(rawPicUrl);
+    }
+  })();
   if (picUrl) {
     picUrlCache.set(cacheKey, picUrl);
   }
