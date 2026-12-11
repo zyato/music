@@ -34,7 +34,6 @@ import { DownloadsToast } from './components/DownloadsToast';
 import { AmbientParticlesCanvas } from './components/DynamicStageCanvas';
 import { NowPlayingView } from './components/NowPlayingView';
 import { PlayerBar } from './components/PlayerBar';
-import { ProviderPicker } from './components/ProviderPicker';
 import { QueueDrawer } from './components/QueueDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { TrackList } from './components/TrackList';
@@ -112,9 +111,7 @@ const MainShell: React.FC = () => {
   const showBasicFX = motionMode !== 'lite';
 
   const [searchType, setSearchType] = useState<SearchType>('song');
-  const [selectedProviders, setSelectedProviders] = useState<ProviderId[]>(
-    () => config.defaultProviders
-  );
+  const selectedProviders = config.defaultProviders;
   const [keyword, setKeyword] = useState('');
   const [submittedKeyword, setSubmittedKeyword] = useState('');
   const [history, setHistory] = useState<string[]>(() => loadHistory());
@@ -242,15 +239,6 @@ const MainShell: React.FC = () => {
   }, []);
 
   const abortRef = useRef<AbortController | null>(null);
-
-  const handleSelectedProvidersChange = useCallback(
-    (next: ProviderId[]) => {
-      if (next.length === 0) return;
-      setSelectedProviders(next);
-      updateConfig({ ...config, defaultProviders: next });
-    },
-    [config, updateConfig]
-  );
 
   const cycleMotionMode = () => {
     const next = nextMotionMode(motionMode);
@@ -579,11 +567,11 @@ const MainShell: React.FC = () => {
               type="button"
               onClick={cycleMotionMode}
               title={
-                motionMode === 'full'
-                  ? '当前：炫彩动效（点击切换普通动效）'
+                motionMode === 'lite'
+                  ? '当前：轻量流畅（点击切换普通动效）'
                   : motionMode === 'standard'
-                  ? '当前：普通动效（星空+小狗，点击切换轻量流畅）'
-                  : '当前：轻量流畅（点击开启炫彩动效）'
+                  ? '当前：普通动效（星空+小狗，点击切换炫彩动效）'
+                  : '当前：炫彩动效（点击切换轻量流畅）'
               }
               className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
                 motionMode === 'lite'
@@ -659,7 +647,7 @@ const MainShell: React.FC = () => {
             </button>
           </form>
 
-          {/* Mode Tabs & Sources */}
+          {/* Mode Tabs */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="grid grid-cols-3 sm:inline-flex p-1 rounded-xl sm:rounded-2xl bg-black/40 border border-white/[0.08]">
               {(
@@ -676,7 +664,7 @@ const MainShell: React.FC = () => {
                     key={tab.id}
                     type="button"
                     onClick={() => setSearchType(tab.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg sm:rounded-xl text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg sm:rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                       active
                         ? 'bg-gradient-to-r from-orange-500/30 to-rose-500/25 text-white border border-orange-400/40'
                         : 'text-zinc-400 hover:text-zinc-100 border border-transparent'
@@ -688,15 +676,6 @@ const MainShell: React.FC = () => {
                 );
               })}
             </div>
-
-            {searchType !== 'playlist' && (
-              <ProviderPicker
-                searchType={searchType}
-                selected={selectedProviders}
-                onChange={handleSelectedProvidersChange}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
-            )}
           </div>
 
           {history.length > 0 && (

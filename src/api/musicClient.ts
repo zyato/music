@@ -488,3 +488,97 @@ export async function getGatewayLyric(
   const res = await requestGatewayEvent<{ lyric?: string }>(cfg, 'GetLyric', { id: songId }, signal);
   return typeof res.lyric === 'string' ? res.lyric : '';
 }
+
+function normalizeMatchText(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[（(][^）)]*[）)]/g, ' ')
+    .replace(/[\s\-_·.,，。'"`!?！？/\\|&]+/g, '')
+    .trim();
+}
+
+function splitArtistTokens(artist: string): string[] {
+  return (artist || '')
+    .toLowerCase()
+    .split(/[/,&、，]+/)
+    .map((s) => s.replace(/\s+/g, '').trim())
+    .filter(Boolean);
+}
+
+const VARIANT_KEYWORDS = ['伴奏', 'instrumental', 'karaoke', 'dj', 'remix', 'live', '翻唱', 'cover'];
+
+export function rankMatchingSongs(
+  target: Pick<Song, 'name' | 'artist' | 'duration'>,
+  candidates: Song[],
+  limit = 5
+): Song[] {
+  if (candidates.length === 0 || limit <= 0) return [];
+
+  const targetNameRaw = (target.name || '').toLowerCase();
+  const targetNameNorm = normalizeMatchText(target.name);
+  const targetArtistNorm = normalizeMatchText(target.artist);
+  const targetArtists = splitArtistTokens(target.artist);
+
+  const scored = candidates.map((cand, i) => {
+    let score = 0;
+
+    const candNameRaw = (cand.name || '').toLowerCase();
+    const candNameNorm = normalizeMatchText(cand.name);
+    const candArtistNorm = normalizeMatchText(cand.artist);
+    const candArtists = splitArtistTokens(cand.artist);
+
+    if (targetNameNorm && candNameNorm) {
+      if (candNameNorm === targetNameNorm) {
+        score += 100;
+      } else if (candNameNorm.includes(targetNameNorm) || targetNameNorm.includes(candNameNorm)) {
+        score += 60;
+      }
+    }
+
+    if (targetArtistNorm && candArtistNorm) {
+      if (candArtistNorm === targetArtistNorm) {
+        score += 65;
+      } else if (
+        candArtistNorm.includes(targetArtistNorm) ||
+        targetArtistNorm.includes(candArtistNorm)
+      ) {
+        score += 45;
+      } else if (
+        targetArtists.length > 0 &&
+        candArtists.some((ca) =>
+          targetArtists.some((ta) => ca === ta || ca.includes(ta) || ta.includes(ca))
+        )
+      ) {
+        score += 35;
+      }
+    }
+
+    for (const kw of VARIANT_KEYWORDS) {
+      if (candNameRaw.includes(kw) && !targetNameRaw.includes(kw)) {
+        score -= 30;
+      }
+    }
+
+    if (target.duration > 0 && cand.duration > 0) {
+      const diff = Math.abs(target.duration - cand.duration);
+      if (diff <= 3) score += 25;
+      else if (diff <= 10) score += 10;
+      else if (diff > 45) score -= 15;
+    }
+
+    // Mild tie-breaker favoring earlier upstream search rank
+    score -= i * 0.5;
+
+    return { cand, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((item) => item.cand);
+}
+
+export function pickBestMatchingSong(
+  target: Pick<Song, 'name' | 'artist' | 'duration'>,
+  candidates: Song[]
+): Song | null {
+  return rankMatchingSongs(target, candidates, 1)[0] ?? null;
+}

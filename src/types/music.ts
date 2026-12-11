@@ -106,6 +106,8 @@ export interface ParsedLyricLine {
 
 export type MotionMode = 'lite' | 'standard' | 'full';
 
+export type DownloadSaveMode = 'default' | 'directory' | 'file-manager';
+
 export interface AppConfig {
   providers: ProviderId[];
   defaultProviders: ProviderId[];
@@ -113,17 +115,28 @@ export interface AppConfig {
   quality: QualityLevel;
   reducedMotion: boolean;
   motionMode?: MotionMode;
+  downloadSaveMode?: DownloadSaveMode;
+  downloadDirName?: string;
+}
+
+export interface PendingDownloadSave {
+  bytes: Uint8Array;
+  filename: string;
+  mimeType: string;
+  reason: 'file-manager' | 'permission';
+  dirName?: string;
 }
 
 export interface DownloadProgress {
   songKey: string;
   songName: string;
   artist: string;
-  stage: 'metadata' | 'url' | 'downloading' | 'tagging' | 'done' | 'error';
+  stage: 'metadata' | 'url' | 'downloading' | 'tagging' | 'awaiting_save' | 'done' | 'error';
   loaded: number;
   total: number;
   percent: number;
   filename?: string;
   tagSummary?: string;
   error?: string;
+  pendingSave?: PendingDownloadSave;
 }

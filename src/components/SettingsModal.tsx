@@ -1,24 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CheckCircle2,
   AlertTriangle,
-  Loader2,
-  X,
-  Wifi,
-  Zap,
-  Sparkles,
-  Star,
+  Check,
+  CheckCircle2,
+  ChevronDown,
   ExternalLink,
+  FolderCheck,
+  FolderOpen,
+  HardDriveDownload,
+  Loader2,
+  Music2,
   Plug,
   PlugZap,
+  RotateCcw,
+  Settings2,
   ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Wifi,
+  X,
 } from 'lucide-react';
 import { BRIDGE_SCRIPT_PATH, pingBridge, useBridgeStatus } from '../api/bridgeClient';
-import { openExtVerifyPage } from '../api/extBridgeSource';
+import {
+  clearSavedDirectoryHandle,
+  getDownloadStorageCapabilities,
+  getSavedDirectoryHandle,
+  pickDownloadDirectory,
+} from '../api/downloadDir';
+import { isExtProvider, openExtVerifyPage } from '../api/extBridgeSource';
 import { searchSongs } from '../api/musicClient';
-import { QUALITY_OPTIONS, getEffectiveMotionMode } from '../config/appConfig';
+import {
+  BUILTIN_PROVIDERS,
+  EXT_ACTIVE_PROVIDERS,
+  EXT_INACTIVE_PROVIDERS,
+  QUALITY_OPTIONS,
+} from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
-import type { AppConfig, QualityLevel } from '../types/music';
+import type { AppConfig, DownloadSaveMode, ProviderId, QualityLevel } from '../types/music';
 
 interface SettingsModalProps {
   open: boolean;
@@ -28,7 +46,14 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) => {
   const { config, updateConfig } = usePlayer();
   const bridge = useBridgeStatus();
+  const caps = useMemo(() => getDownloadStorageCapabilities(), []);
+
   const [draft, setDraft] = useState<AppConfig>(config);
+  const [showInactiveSources, setShowInactiveSources] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [dirFeedback, setDirFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pickingDir, setPickingDir] = useState(false);
+
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [extTesting, setExtTesting] = useState(false);
@@ -38,16 +63,114 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     challengeUrl?: string;
   } | null>(null);
 
-  React.useEffect(() => {
-    if (open) {
-      setDraft(config);
-      setTestResult(null);
-      setExtTestResult(null);
-      pingBridge();
-    }
-  }, [open, config]);
+  useEffect(() => {
+    if (!open) return;
+    setDraft(config);
+    setTestResult(null);
+    setExtTestResult(null);
+    setDirFeedback(null);
+    pingBridge();
+
+    let cancelled = false;
+    void getSavedDirectoryHandle().then((handle) => {
+      if (cancelled) return;
+      if (handle?.name) {
+        setDraft((prev) =>
+          prev.downloadDirName === handle.name ? prev : { ...prev, downloadDirName: handle.name }
+        );
+      } else if (config.downloadSaveMode === 'directory') {
+        setDraft((prev) => ({ ...prev, downloadSaveMode: 'default', downloadDirName: '' }));
+      }
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, config, onClose]);
 
   if (!open) return null;
+
+  const selectedProviders = draft.defaultProviders;
+  const saveMode: DownloadSaveMode = draft.downloadSaveMode || 'default';
+
+  const toggleProvider = (id: ProviderId) => {
+    if (selectedProviders.includes(id)) {
+      const next = selectedProviders.filter((p) => p !== id);
+      if (next.length === 0) return;
+      setDraft({ ...draft, defaultProviders: next });
+    } else {
+      setDraft({ ...draft, defaultProviders: [...selectedProviders, id] });
+    }
+  };
+
+  const resetBuiltinProviders = () => {
+    setDraft({ ...draft, defaultProviders: ['kuwo', 'netease', 'es'] });
+  };
+
+  const selectAllExtProviders = () => {
+    const merged = Array.from(
+      new Set<ProviderId>([...selectedProviders, ...EXT_ACTIVE_PROVIDERS.map((p) => p.id)])
+    );
+    setDraft({ ...draft, defaultProviders: merged });
+  };
+
+  const clearExtProviders = () => {
+    const rest = selectedProviders.filter((id) => !isExtProvider(id));
+    setDraft({ ...draft, defaultProviders: rest.length > 0 ? rest : ['kuwo', 'netease'] });
+  };
+
+  const handlePickDirectory = async () => {
+    if (!caps.supportsDirectoryPicker) {
+      setDraft((prev) => ({
+        ...prev,
+        downloadSaveMode: 'file-manager',
+      }));
+      setDirFeedback({
+        ok: true,
+        text: '当前手机/浏览器不支持固定目录绑定，已为您切换为「文件管理器保存」模式，下载时可自由选择保存目录。',
+      });
+      return;
+    }
+
+    setPickingDir(true);
+    setDirFeedback(null);
+    try {
+      const res = await pickDownloadDirectory();
+      if (res) {
+        setDraft((prev) => ({
+          ...prev,
+          downloadSaveMode: 'directory',
+          downloadDirName: res.name,
+        }));
+        setDirFeedback({
+          ok: true,
+          text: `已绑定下载目录「${res.name}」，后续下载将直接写入该文件夹。`,
+        });
+      }
+    } catch (err) {
+      setDirFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : '目录选择失败，可改用「文件管理器保存」模式',
+      });
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const handleClearDirectory = async () => {
+    await clearSavedDirectoryHandle();
+    setDraft((prev) => ({
+      ...prev,
+      downloadSaveMode: 'default',
+      downloadDirName: '',
+    }));
+    setDirFeedback({ ok: true, text: '已恢复为浏览器默认下载目录。' });
+  };
 
   const handleSave = () => {
     updateConfig(draft);
@@ -109,256 +232,523 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl border border-white/12 bg-zinc-950 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#0b0b10] shadow-2xl shadow-black/80 overflow-hidden max-h-[90dvh] flex flex-col"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h3 className="text-base font-semibold text-white">播放器设置</h3>
+        {/* Header */}
+        <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/[0.08] bg-white/[0.02]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-orange-500/25 via-rose-500/20 to-amber-400/20 border border-orange-400/30 flex items-center justify-center text-orange-300">
+              <Settings2 size={16} />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-semibold text-white leading-tight">
+                播放器设置
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">音质、下载目录与音源配置</p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="关闭设置"
+            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 overflow-y-auto text-sm">
-          {/* Performance / Motion Toggle (3 tiers: full / standard / lite) */}
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-300">界面性能模式</label>
-            <div className="grid grid-cols-3 gap-2">
-              {(() => {
-                const draftMode = getEffectiveMotionMode(draft);
-                return (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setDraft({ ...draft, motionMode: 'full', reducedMotion: false })}
-                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
-                        draftMode === 'full'
-                          ? 'border-orange-500/60 bg-orange-500/15 text-orange-100'
-                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-semibold text-xs">
-                        <Sparkles size={14} className="text-orange-400 shrink-0" />
-                        <span>炫彩动效</span>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 mt-1">黑胶、光波与全套特效</p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setDraft({ ...draft, motionMode: 'standard', reducedMotion: false })}
-                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
-                        draftMode === 'standard'
-                          ? 'border-sky-500/60 bg-sky-500/15 text-sky-100'
-                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-semibold text-xs">
-                        <Star size={14} className="text-sky-400 shrink-0" />
-                        <span>普通动效</span>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 mt-1">星空、奔跑小狗与条形频谱</p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setDraft({ ...draft, motionMode: 'lite', reducedMotion: true })}
-                      className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-colors ${
-                        draftMode === 'lite'
-                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-100'
-                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-semibold text-xs">
-                        <Zap size={14} className="text-emerald-400 shrink-0" />
-                        <span>轻量流畅</span>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 mt-1">关闭特效，极致省电</p>
-                    </button>
-                  </>
-                );
-              })()}
+        {/* Scrollable Content */}
+        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto text-sm">
+          {/* Section 1: Quality & Search Limit */}
+          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+              <Music2 size={14} className="text-orange-400" />
+              <span>音质与搜索</span>
             </div>
-          </div>
 
-          {/* Default quality */}
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-zinc-300">默认播放与下载音质</label>
-            <div className="grid grid-cols-3 gap-2">
-              {QUALITY_OPTIONS.map((q) => (
-                <button
-                  key={q.value}
-                  type="button"
-                  onClick={() => setDraft({ ...draft, quality: q.value as QualityLevel })}
-                  className={`px-3 py-2.5 rounded-xl border text-center transition-colors ${
-                    draft.quality === q.value
-                      ? 'border-orange-500/60 bg-orange-500/15 text-orange-200'
-                      : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900'
-                  }`}
-                >
-                  <div className="font-semibold text-xs">{q.short}</div>
-                  <div className="text-[10px] text-zinc-400 truncate mt-0.5">{q.desc}</div>
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] text-zinc-400">默认播放与下载音质</label>
+              <div className="grid grid-cols-3 gap-2">
+                {QUALITY_OPTIONS.map((q) => {
+                  const active = draft.quality === q.value;
+                  return (
+                    <button
+                      key={q.value}
+                      type="button"
+                      onClick={() => setDraft({ ...draft, quality: q.value as QualityLevel })}
+                      className={`px-2.5 py-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                        active
+                          ? 'border-orange-500/60 bg-orange-500/15 text-orange-100 shadow-sm shadow-orange-500/10'
+                          : 'border-white/[0.08] bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900 hover:border-white/15'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs">{q.short}</div>
+                      <div className="text-[10px] text-zinc-400 truncate mt-0.5">{q.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {/* Search limit */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-zinc-300">每音源搜索上限（5 - 50）</label>
-            <input
-              type="number"
-              min={5}
-              max={50}
-              value={draft.searchLimit}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  searchLimit: Math.max(5, Math.min(50, Number(e.target.value) || 20)),
-                })
-              }
-              className="w-full rounded-xl bg-zinc-900 border border-white/10 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-orange-500"
-            />
-          </div>
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+              <div>
+                <label className="block text-xs font-medium text-zinc-200">每音源搜索上限</label>
+                <p className="text-[11px] text-zinc-500">单次检索返回条数（5 - 50）</p>
+              </div>
+              <input
+                type="number"
+                min={5}
+                max={50}
+                value={draft.searchLimit}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    searchLimit: Math.max(5, Math.min(50, Number(e.target.value) || 20)),
+                  })
+                }
+                className="w-20 text-center rounded-xl bg-zinc-900 border border-white/10 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-zinc-100 focus:outline-none focus:border-orange-500"
+              />
+            </div>
+          </section>
 
-          {/* Tampermonkey Bridge (Extended Sources) */}
-          <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-3.5 space-y-2.5">
+          {/* Section 2: Download Directory (Desktop + Mobile File Manager) */}
+          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                <FolderOpen size={14} className="text-amber-400" />
+                <span>音乐下载目录</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 truncate max-w-[170px]">
+                {saveMode === 'directory' && draft.downloadDirName
+                  ? `目录：${draft.downloadDirName}`
+                  : saveMode === 'file-manager'
+                  ? '文件管理器保存'
+                  : '浏览器默认'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {/* Browser Default */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft({ ...draft, downloadSaveMode: 'default' });
+                  setDirFeedback(null);
+                }}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  saveMode === 'default'
+                    ? 'border-orange-500/55 bg-orange-500/12 text-white'
+                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <HardDriveDownload size={13} className="text-orange-400 shrink-0" />
+                  <span>默认下载</span>
+                </div>
+                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  直接存入系统默认下载文件夹
+                </p>
+              </button>
+
+              {/* Mobile / System File Manager */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft({ ...draft, downloadSaveMode: 'file-manager' });
+                  setDirFeedback(null);
+                }}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  saveMode === 'file-manager'
+                    ? 'border-sky-500/55 bg-sky-500/12 text-white'
+                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Smartphone size={13} className="text-sky-400 shrink-0" />
+                  <span>文件管理器</span>
+                </div>
+                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  适配手机，保存时自选文件夹
+                </p>
+              </button>
+
+              {/* Bound Local Directory */}
+              <button
+                type="button"
+                disabled={pickingDir}
+                onClick={() => void handlePickDirectory()}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  saveMode === 'directory' && draft.downloadDirName
+                    ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
+                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  {pickingDir ? (
+                    <Loader2 size={13} className="animate-spin text-emerald-400 shrink-0" />
+                  ) : (
+                    <FolderCheck size={13} className="text-emerald-400 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {draft.downloadDirName ? draft.downloadDirName : '绑定目录'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  {caps.supportsDirectoryPicker ? '点击选择固定保存目录' : '自动适配手机文件管理器'}
+                </p>
+              </button>
+            </div>
+
+            {saveMode === 'directory' && draft.downloadDirName && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-[11px] text-emerald-200">
+                <span className="truncate">当前绑定目录：{draft.downloadDirName}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handlePickDirectory()}
+                    className="text-emerald-300 hover:text-white underline cursor-pointer"
+                  >
+                    更换
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearDirectory()}
+                    className="inline-flex items-center gap-0.5 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw size={11} />
+                    <span>清除</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {dirFeedback && (
+              <p
+                className={`text-[11px] leading-relaxed ${
+                  dirFeedback.ok ? 'text-emerald-300/90' : 'text-amber-300/90'
+                }`}
+              >
+                {dirFeedback.text}
+              </p>
+            )}
+          </section>
+
+          {/* Section 3: Audio Sources (Moved from main page) */}
+          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                <SlidersHorizontal size={14} className="text-rose-400" />
+                <span>音源选择</span>
+              </div>
+              <span className="text-[11px] text-zinc-400 tabular-nums">
+                已选 {selectedProviders.length} 个
+              </span>
+            </div>
+
+            {/* Builtin Sources */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  内置音源（免验证直连）
+                </span>
+                <button
+                  type="button"
+                  onClick={resetBuiltinProviders}
+                  className="text-[11px] text-zinc-400 hover:text-orange-300 transition-colors cursor-pointer"
+                >
+                  恢复默认
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {BUILTIN_PROVIDERS.map((p) => {
+                  const checked = selectedProviders.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleProvider(p.id)}
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs text-left select-none transition-colors cursor-pointer ${
+                        checked
+                          ? 'border-orange-500/45 bg-orange-500/12 text-white'
+                          : 'border-white/[0.07] bg-zinc-900/50 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          checked
+                            ? 'bg-orange-500 border-orange-400 text-white'
+                            : 'border-white/20 bg-black/40'
+                        }`}
+                      >
+                        {checked && <Check size={10} strokeWidth={3} />}
+                      </span>
+                      <span className="truncate font-medium text-[11px]">{p.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Extended Bridge Sources */}
+            <div className="space-y-2 pt-2.5 border-t border-white/[0.07]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[11px] font-medium text-zinc-400 truncate">
+                    扩展音源（{EXT_ACTIVE_PROVIDERS.length} 源）
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border shrink-0 ${
+                      bridge.connected
+                        ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                        : 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+                    }`}
+                  >
+                    {bridge.connected ? <PlugZap size={10} /> : <Plug size={10} />}
+                    {bridge.connected ? `v${bridge.version}` : '需油猴脚本'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={selectAllExtProviders}
+                    className="text-zinc-400 hover:text-orange-300 transition-colors cursor-pointer"
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearExtProviders}
+                    className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {EXT_ACTIVE_PROVIDERS.map((p) => {
+                  const checked = selectedProviders.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleProvider(p.id)}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs text-left select-none transition-colors cursor-pointer ${
+                        checked
+                          ? 'border-emerald-500/45 bg-emerald-500/12 text-white'
+                          : 'border-white/[0.07] bg-zinc-900/50 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          checked
+                            ? 'bg-emerald-500 border-emerald-400 text-white'
+                            : 'border-white/20 bg-black/40'
+                        }`}
+                      >
+                        {checked && <Check size={10} strokeWidth={3} />}
+                      </span>
+                      <span className="truncate font-medium text-[11px]">{p.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Collapsible Inactive Sources */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowInactiveSources((v) => !v)}
+                  className="w-full flex items-center justify-between text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer py-1"
+                >
+                  <span>已失效音源（{EXT_INACTIVE_PROVIDERS.length} 个，可勾选测试）</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${showInactiveSources ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {showInactiveSources && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1.5">
+                    {EXT_INACTIVE_PROVIDERS.map((p) => {
+                      const checked = selectedProviders.includes(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => toggleProvider(p.id)}
+                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs text-left select-none transition-colors cursor-pointer ${
+                            checked
+                              ? 'border-zinc-500/60 bg-zinc-800/80 text-zinc-200'
+                              : 'border-white/[0.05] bg-white/[0.02] text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                              checked
+                                ? 'bg-zinc-500 border-zinc-400 text-white'
+                                : 'border-white/15 bg-black/40'
+                            }`}
+                          >
+                            {checked && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <span className="truncate font-medium text-[11px]">{p.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 4: Bridge & Diagnostics (Collapsible to keep settings clean) */}
+          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowDiagnostics((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
                 {bridge.connected ? (
                   <PlugZap size={14} className="text-emerald-400" />
                 ) : (
                   <Plug size={14} className="text-amber-400" />
                 )}
-                <span>油猴桥接（扩展音源）</span>
+                <span>油猴桥接与连通性检测</span>
               </div>
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${
-                  bridge.connected
-                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
-                    : 'border-amber-500/35 bg-amber-500/15 text-amber-300'
-                }`}
-              >
-                {bridge.connected ? `已连接 v${bridge.version}` : '未检测到脚本'}
-              </span>
-            </div>
-
-            <p className="text-[11px] text-zinc-400 leading-relaxed">
-              在浏览器安装 Tampermonkey / Violentmonkey 后点击安装脚本；首次使用或 CF 验证过期时，点「去完成 CF 验证」通过页面校验后切回即可。
-            </p>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={BRIDGE_SCRIPT_PATH}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-500/40 bg-orange-500/15 hover:bg-orange-500/25 text-xs font-medium text-orange-200 transition-colors"
-              >
-                <span>安装油猴脚本</span>
-                <ExternalLink size={12} />
-              </a>
-
-              <button
-                type="button"
-                onClick={() => void openExtVerifyPage()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-medium text-sky-200 transition-colors cursor-pointer"
-              >
-                <ShieldCheck size={13} />
-                <span>去完成 CF 验证</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={extTesting}
-                onClick={handleTestExt}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
-              >
-                {extTesting ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />}
-                <span>测试扩展源</span>
-              </button>
-            </div>
-
-            {extTestResult && (
-              <div
-                className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-xs ${
-                  extTestResult.ok
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  {extTestResult.ok ? (
-                    <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                  )}
-                  <span>{extTestResult.text}</span>
-                </div>
-                {extTestResult.challengeUrl && (
-                  <a
-                    href={extTestResult.challengeUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0 underline text-sky-300 hover:text-sky-200"
-                  >
-                    去验证
-                  </a>
-                )}
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${
+                    bridge.connected
+                      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                      : 'border-amber-500/35 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {bridge.connected ? `已连接 v${bridge.version}` : '未检测到脚本'}
+                </span>
+                <ChevronDown
+                  size={14}
+                  className={`text-zinc-400 transition-transform ${showDiagnostics ? 'rotate-180' : ''}`}
+                />
               </div>
-            )}
-          </div>
-
-          {/* Connectivity test */}
-          <div className="space-y-2 pt-1">
-            <button
-              type="button"
-              disabled={testing}
-              onClick={handleTest}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
-            >
-              {testing ? <Loader2 size={14} className="animate-spin" /> : <Wifi size={14} />}
-              <span>测试内置音源连通性</span>
             </button>
 
-            {testResult && (
-              <div
-                className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
-                  testResult.ok
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-                    : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
-                }`}
-              >
-                {testResult.ok ? (
-                  <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+            {showDiagnostics && (
+              <div className="px-4 pb-4 pt-1 space-y-3 border-t border-white/[0.06]">
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  安装 Tampermonkey / Violentmonkey 脚本后即可启用扩展音源；如遇 CF 验证过期，点击「CF 验证」通过校验后切回即可。
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={BRIDGE_SCRIPT_PATH}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-500/40 bg-orange-500/15 hover:bg-orange-500/25 text-xs font-medium text-orange-200 transition-colors"
+                  >
+                    <span>安装脚本</span>
+                    <ExternalLink size={12} />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => void openExtVerifyPage()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-medium text-sky-200 transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck size={13} />
+                    <span>CF 验证</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={extTesting}
+                    onClick={handleTestExt}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/12 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    {extTesting ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />}
+                    <span>测扩展源</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={testing}
+                    onClick={handleTest}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/12 bg-white/5 hover:bg-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+                  >
+                    {testing ? <Loader2 size={13} className="animate-spin" /> : <Wifi size={13} />}
+                    <span>测内置源</span>
+                  </button>
+                </div>
+
+                {extTestResult && (
+                  <div
+                    className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-xs ${
+                      extTestResult.ok
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      {extTestResult.ok ? (
+                        <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                      )}
+                      <span>{extTestResult.text}</span>
+                    </div>
+                    {extTestResult.challengeUrl && (
+                      <a
+                        href={extTestResult.challengeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 underline text-sky-300 hover:text-sky-200"
+                      >
+                        去验证
+                      </a>
+                    )}
+                  </div>
                 )}
-                <span>{testResult.text}</span>
+
+                {testResult && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
+                      testResult.ok
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                        : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+                    }`}
+                  >
+                    {testResult.ok ? (
+                      <CheckCircle2 size={14} className="shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                    )}
+                    <span>{testResult.text}</span>
+                  </div>
+                )}
               </div>
             )}
-          </div>
+          </section>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/10 bg-zinc-900/50">
+        {/* Footer */}
+        <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/[0.08] bg-zinc-900/60 safe-bottom">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs text-zinc-400 hover:text-white transition-colors"
+            className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             取消
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-xs font-semibold text-white hover:brightness-110 transition-all"
+            className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-xs font-semibold text-white shadow-md shadow-orange-500/20 hover:brightness-110 transition-all cursor-pointer"
           >
             保存设置
           </button>

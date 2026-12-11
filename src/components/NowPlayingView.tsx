@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -22,11 +24,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { downloadLyricsLrc } from '../api/downloader';
-import { getEffectiveMotionMode, getQualityLabel, nextMotionMode } from '../config/appConfig';
+import {
+  QUALITY_OPTIONS,
+  clampQualityForSource,
+  getEffectiveMotionMode,
+  getQualityLabel,
+  getSupportedQualitiesForSource,
+  nextMotionMode,
+} from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
 import { formatTime, getProviderMeta } from '../utils/format';
 import { findActiveLyricIndex } from '../utils/lrcParser';
-import type { ParsedLyricLine } from '../types/music';
+import type { ParsedLyricLine, ProviderId, Song } from '../types/music';
 import { DefaultAlbumCover } from './CoverImage';
 import runningDogGif from '../assets/running-dog.gif';
 import runningDogStill from '../assets/running-dog-still.png';
@@ -163,6 +172,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     grantedQuality,
     isPlaying,
     isLoadingTrack,
+    isSwitchingSource,
     trackError,
     getPreciseTime,
     duration,
@@ -184,6 +194,9 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     setVolume,
     toggleMute,
     cyclePlayMode,
+    changeQuality,
+    searchSourceCandidates,
+    replaceCurrentSong,
     startDownload,
   } = usePlayer();
 
@@ -214,9 +227,54 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   const [mobileTab, setMobileTab] = useState<'cover' | 'lyrics'>('cover');
   const [activeIdx, setActiveIdx] = useState<number>(-1);
   const [lyricOffsetOpen, setLyricOffsetOpen] = useState(false);
-  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
+  const [activeTopPopover, setActiveTopPopover] = useState<'none' | 'volume' | 'source' | 'quality'>('none');
+  const [sourceSearchTarget, setSourceSearchTarget] = useState<ProviderId | null>(null);
+  const [sourceCandidates, setSourceCandidates] = useState<Song[]>([]);
+  const [sourceSearchLoading, setSourceSearchLoading] = useState(false);
+  const [sourceSearchError, setSourceSearchError] = useState<string | null>(null);
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
-  const volumePopoverRef = useRef<HTMLDivElement | null>(null);
+  const topRightControlsRef = useRef<HTMLDivElement | null>(null);
+  const sourceSearchAbortRef = useRef<AbortController | null>(null);
+
+  const resetSourcePicker = useCallback(() => {
+    sourceSearchAbortRef.current?.abort();
+    sourceSearchAbortRef.current = null;
+    setSourceSearchTarget(null);
+    setSourceCandidates([]);
+    setSourceSearchLoading(false);
+    setSourceSearchError(null);
+  }, []);
+
+  const handleInspectProvider = useCallback(
+    async (targetProvider: ProviderId) => {
+      sourceSearchAbortRef.current?.abort();
+      const ac = new AbortController();
+      sourceSearchAbortRef.current = ac;
+
+      setSourceSearchTarget(targetProvider);
+      setSourceCandidates([]);
+      setSourceSearchError(null);
+      setSourceSearchLoading(true);
+
+      try {
+        const res = await searchSourceCandidates(targetProvider, ac.signal);
+        if (ac.signal.aborted) return;
+        if (res.error) {
+          setSourceSearchError(res.error);
+        } else {
+          setSourceCandidates(res.candidates);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setSourceSearchError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!ac.signal.aborted) {
+          setSourceSearchLoading(false);
+        }
+      }
+    },
+    [searchSourceCandidates]
+  );
 
   const songKey = currentSong ? `${currentSong.source}-${currentSong.id}-${currentSong.name}` : '';
   const effectiveDuration = duration || currentSong?.duration || 0;
@@ -409,14 +467,30 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
   }, []);
 
   useEffect(() => {
+    if (activeTopPopover !== 'source') {
+      resetSourcePicker();
+    }
+  }, [activeTopPopover, resetSourcePicker]);
+
+  useEffect(() => {
+    resetSourcePicker();
+  }, [songKey, resetSourcePicker]);
+
+  useEffect(() => {
+    return () => {
+      sourceSearchAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) {
-      setVolumePopoverOpen(false);
+      setActiveTopPopover('none');
       return;
     }
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !downloadPromptSong) {
-        if (volumePopoverOpen) {
-          setVolumePopoverOpen(false);
+        if (activeTopPopover !== 'none') {
+          setActiveTopPopover('none');
         } else {
           onClose();
         }
@@ -424,19 +498,19 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [open, onClose, downloadPromptSong, volumePopoverOpen]);
+  }, [open, onClose, downloadPromptSong, activeTopPopover]);
 
   useEffect(() => {
-    if (!volumePopoverOpen) return;
+    if (activeTopPopover === 'none') return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
-      if (target && !volumePopoverRef.current?.contains(target)) {
-        setVolumePopoverOpen(false);
+      if (target && !topRightControlsRef.current?.contains(target)) {
+        setActiveTopPopover('none');
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [volumePopoverOpen]);
+  }, [activeTopPopover]);
 
   const setRowRef = useCallback((index: number, el: HTMLButtonElement | null) => {
     lineRefs.current[index] = el;
@@ -697,7 +771,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         {lyricsRaw && (
           <button
             type="button"
-            onClick={() => downloadLyricsLrc(currentSong, lyricsRaw)}
+            onClick={() => downloadLyricsLrc(currentSong, lyricsRaw, config.downloadSaveMode)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs text-zinc-100 transition-all hover:-translate-y-0.5 shadow-lg shadow-black/20"
           >
             <FileText size={14} />
@@ -750,25 +824,25 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
         )}
       </div>
 
-      {/* Top Bar with Mobile Switcher, Subtle Volume Trigger & Quick Motion Toggle */}
-      <div className="relative z-30 shrink-0 grid grid-cols-[1fr_auto_1fr] lg:flex items-center justify-between px-4 sm:px-10 py-3 sm:py-4 gap-1.5 sm:gap-2">
-        <div className="flex items-center justify-start">
+      {/* Top Bar with Mobile Switcher, Volume, Motion, Source & Quality Controls */}
+      <div className="relative z-30 shrink-0 flex items-center justify-between px-3 sm:px-10 py-3 sm:py-4 gap-1.5 sm:gap-2">
+        <div className="flex items-center justify-start shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/12 text-xs font-medium text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/12 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
           >
             <ChevronDown size={16} />
             <span className="hidden sm:inline">收起</span>
           </button>
         </div>
 
-        {/* Mobile segmented switcher: Cover | Lyrics (strictly centered on mobile) */}
-        <div className="lg:hidden inline-flex p-0.5 rounded-full bg-white/[0.09] border border-white/12">
+        {/* Mobile segmented switcher: Cover | Lyrics */}
+        <div className="lg:hidden inline-flex shrink-0 p-0.5 rounded-full bg-white/[0.09] border border-white/12">
           <button
             type="button"
             onClick={() => setMobileTab('cover')}
-            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-all ${
+            className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
               mobileTab === 'cover'
                 ? 'bg-gradient-to-r from-orange-500/80 to-rose-500/80 text-white shadow'
                 : 'text-zinc-300'
@@ -779,7 +853,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           <button
             type="button"
             onClick={() => setMobileTab('lyrics')}
-            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-all ${
+            className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
               mobileTab === 'lyrics'
                 ? 'bg-gradient-to-r from-orange-500/80 to-rose-500/80 text-white shadow'
                 : 'text-zinc-300'
@@ -789,10 +863,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-1 sm:gap-2 text-xs">
+        <div
+          ref={topRightControlsRef}
+          className="flex items-center justify-end gap-1 sm:gap-2 text-xs"
+        >
           {/* Compact Top-Right Volume Button + Downward Popover */}
           <div
-            ref={volumePopoverRef}
             onWheel={(e) => {
               if (e.deltaY === 0) return;
               e.preventDefault();
@@ -802,11 +878,13 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
           >
             <button
               type="button"
-              onClick={() => setVolumePopoverOpen((v) => !v)}
+              onClick={() =>
+                setActiveTopPopover((prev) => (prev === 'volume' ? 'none' : 'volume'))
+              }
               title={`音量 ${volumePercent}%（滚轮可调）`}
               aria-label="音量调节"
               className={`inline-flex items-center justify-center px-2 sm:px-2.5 py-1.5 rounded-full border transition-colors cursor-pointer ${
-                volumePopoverOpen
+                activeTopPopover === 'volume'
                   ? 'border-white/25 bg-white/[0.16] text-white'
                   : muted || effectiveVolume === 0
                   ? 'border-white/12 bg-white/[0.07] text-zinc-400 hover:bg-white/[0.14] hover:text-white'
@@ -816,7 +894,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
               <VolumeIcon size={13} />
             </button>
 
-            {volumePopoverOpen && (
+            {activeTopPopover === 'volume' && (
               <div className="absolute right-0 top-full mt-2 z-40 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-zinc-950/92 border border-white/14 shadow-2xl shadow-black/70 backdrop-blur-md">
                 <button
                   type="button"
@@ -863,11 +941,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             type="button"
             onClick={toggleMotionMode}
             title={
-              motionMode === 'full'
-                ? '当前：炫彩动效（点击切换普通动效）'
+              motionMode === 'lite'
+                ? '当前：轻量流畅（点击切换普通动效）'
                 : motionMode === 'standard'
-                ? '当前：普通动效（星空+小狗，点击切换轻量流畅）'
-                : '当前：轻量流畅（点击开启炫彩动效）'
+                ? '当前：普通动效（星空+小狗，点击切换炫彩动效）'
+                : '当前：炫彩动效（点击切换轻量流畅）'
             }
             className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
               motionMode === 'lite'
@@ -889,14 +967,255 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             </span>
           </button>
 
-          <span className={`hidden sm:inline-block px-2.5 py-1 rounded-full border ${provider.badgeClass}`}>
-            {provider.label}
-          </span>
-          {grantedQuality > 0 && (
-            <span className="px-2 sm:px-2.5 py-1 rounded-full border border-orange-400/35 bg-orange-500/15 text-orange-200 font-semibold">
-              {getQualityLabel(grantedQuality)}
-            </span>
-          )}
+          {/* Interactive Audio Source Switcher (uses sources selected in Settings) */}
+          <div className="relative">
+            <button
+              type="button"
+              disabled={isSwitchingSource}
+              onClick={() =>
+                setActiveTopPopover((prev) => (prev === 'source' ? 'none' : 'source'))
+              }
+              title="切换当前歌曲音源"
+              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+                provider.badgeClass
+              } ${activeTopPopover === 'source' ? 'ring-1 ring-white/35 brightness-110' : 'hover:brightness-110'}`}
+            >
+              {isSwitchingSource && <Loader2 size={11} className="animate-spin shrink-0" />}
+              <span className="max-w-[64px] sm:max-w-[96px] truncate">{provider.label}</span>
+              <ChevronDown
+                size={11}
+                className={`shrink-0 opacity-80 transition-transform ${
+                  activeTopPopover === 'source' ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {activeTopPopover === 'source' && (
+              <div
+                className={`absolute right-0 top-full mt-2 z-40 rounded-2xl bg-zinc-950/95 border border-white/14 shadow-2xl shadow-black/75 backdrop-blur-xl p-1.5 space-y-0.5 ${
+                  sourceSearchTarget ? 'w-72 sm:w-80' : 'w-48'
+                }`}
+              >
+                {!sourceSearchTarget ? (
+                  <>
+                    <div className="px-2.5 py-1 text-[10px] font-medium text-zinc-400">
+                      切换音源（设置已选）
+                    </div>
+                    {(() => {
+                      const sourceOptions: ProviderId[] = config.defaultProviders.includes(
+                        currentSong.source as ProviderId
+                      )
+                        ? config.defaultProviders
+                        : [currentSong.source as ProviderId, ...config.defaultProviders];
+
+                      return sourceOptions.map((pid) => {
+                        const meta = getProviderMeta(pid);
+                        const isCurrent = currentSong.source === pid;
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            disabled={isCurrent || isSwitchingSource}
+                            onClick={() => void handleInspectProvider(pid)}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors ${
+                              isCurrent
+                                ? 'bg-white/[0.1] text-white font-semibold cursor-default'
+                                : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white cursor-pointer'
+                            }`}
+                          >
+                            <span className="truncate">{meta.label}</span>
+                            {isCurrent ? (
+                              <Check size={13} className="text-orange-400 shrink-0" />
+                            ) : (
+                              <ChevronRight size={13} className="text-zinc-500 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      });
+                    })()}
+                  </>
+                ) : (
+                  (() => {
+                    const targetMeta = getProviderMeta(sourceSearchTarget);
+                    return (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 px-1.5 py-1 border-b border-white/[0.08]">
+                          <button
+                            type="button"
+                            onClick={resetSourcePicker}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                          >
+                            <ArrowLeft size={12} />
+                            <span>返回</span>
+                          </button>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full border font-medium ${targetMeta.badgeClass}`}
+                          >
+                            {targetMeta.label}
+                          </span>
+                        </div>
+
+                        {sourceSearchLoading ? (
+                          <div className="py-6 px-3 flex flex-col items-center justify-center gap-2 text-center text-zinc-400">
+                            <Loader2 size={16} className="animate-spin text-orange-400" />
+                            <span className="text-[11px]">
+                              正在搜索「{currentSong.name}」...
+                            </span>
+                          </div>
+                        ) : sourceSearchError ? (
+                          <div className="py-4 px-3 text-center space-y-2">
+                            <p className="text-[11px] text-rose-300/90 break-words leading-relaxed">
+                              搜索失败：{sourceSearchError}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void handleInspectProvider(sourceSearchTarget)}
+                              className="px-3 py-1 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-200 cursor-pointer"
+                            >
+                              重试
+                            </button>
+                          </div>
+                        ) : sourceCandidates.length === 0 ? (
+                          <div className="py-5 px-3 text-center space-y-2">
+                            <p className="text-xs font-medium text-zinc-300">
+                              未在「{targetMeta.label}」找到相关曲目
+                            </p>
+                            <p className="text-[11px] text-zinc-500 truncate">
+                              搜索词：{[currentSong.name, currentSong.artist].filter(Boolean).join(' ')}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={resetSourcePicker}
+                              className="px-3 py-1 rounded-lg border border-white/12 bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-200 cursor-pointer"
+                            >
+                              换其他音源
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="max-h-64 overflow-y-auto space-y-0.5 pr-0.5">
+                            <div className="px-2 py-0.5 text-[10px] text-zinc-500">
+                              请选择要切换的版本（按匹配度排序）
+                            </div>
+                            {sourceCandidates.map((cand, idx) => (
+                              <button
+                                key={`${cand.source}-${cand.id}-${idx}`}
+                                type="button"
+                                onClick={() => {
+                                  setActiveTopPopover('none');
+                                  void replaceCurrentSong(cand);
+                                }}
+                                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left hover:bg-white/[0.09] transition-colors cursor-pointer group"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-xs font-medium text-zinc-100 group-hover:text-orange-200 truncate">
+                                      {cand.name}
+                                    </span>
+                                    {cand.flac && (
+                                      <span className="shrink-0 text-[9px] px-1 py-0.2 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                        FLAC
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[10px] text-zinc-400 truncate mt-0.5">
+                                    {cand.artist || '未知歌手'}
+                                    {cand.album ? ` · ${cand.album}` : ''}
+                                  </p>
+                                </div>
+                                {cand.duration > 0 && (
+                                  <span className="shrink-0 text-[10px] text-zinc-500 tabular-nums">
+                                    {formatTime(cand.duration)}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Interactive Music Quality Switcher */}
+          <div className="relative">
+            {(() => {
+              const supportedQualities = getSupportedQualitiesForSource(currentSong.source);
+              const activeQuality =
+                grantedQuality > 0
+                  ? grantedQuality
+                  : clampQualityForSource(currentSong.source, config.quality);
+
+              return (
+                <>
+                  <button
+                    type="button"
+                    disabled={isLoadingTrack}
+                    onClick={() =>
+                      setActiveTopPopover((prev) => (prev === 'quality' ? 'none' : 'quality'))
+                    }
+                    title="切换播放音质"
+                    className={`inline-flex items-center gap-0.5 px-2 sm:px-2.5 py-1 rounded-full border border-orange-400/35 bg-orange-500/15 hover:bg-orange-500/25 text-orange-200 font-semibold transition-colors cursor-pointer ${
+                      activeTopPopover === 'quality' ? 'ring-1 ring-orange-300/50 bg-orange-500/25' : ''
+                    }`}
+                  >
+                    <span>{getQualityLabel(activeQuality)}</span>
+                    <ChevronDown
+                      size={11}
+                      className={`shrink-0 opacity-80 transition-transform ${
+                        activeTopPopover === 'quality' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {activeTopPopover === 'quality' && (
+                    <div className="absolute right-0 top-full mt-2 z-40 w-48 rounded-2xl bg-zinc-950/95 border border-white/14 shadow-2xl shadow-black/75 backdrop-blur-xl p-1.5 space-y-0.5">
+                      <div className="px-2.5 py-1 text-[10px] font-medium text-zinc-400">
+                        切换音乐品质
+                      </div>
+                      {QUALITY_OPTIONS.map((q) => {
+                        const supported = supportedQualities.includes(q.value);
+                        const isCurrent = activeQuality === q.value;
+                        return (
+                          <button
+                            key={q.value}
+                            type="button"
+                            disabled={!supported || isCurrent}
+                            onClick={() => {
+                              setActiveTopPopover('none');
+                              changeQuality(q.value);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors ${
+                              isCurrent
+                                ? 'bg-orange-500/18 text-orange-100 font-semibold cursor-default'
+                                : supported
+                                ? 'text-zinc-200 hover:bg-white/[0.08] hover:text-white cursor-pointer'
+                                : 'text-zinc-500 opacity-55 cursor-not-allowed'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span>{q.short}</span>
+                                {!supported && (
+                                  <span className="text-[10px] text-zinc-500 font-normal">
+                                    不支持
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-zinc-400 truncate">{q.desc}</div>
+                            </div>
+                            {isCurrent && <Check size={13} className="text-orange-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
         </div>
       </div>
 
@@ -1138,7 +1457,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({ open, onClose })
             {lyricsRaw && (
               <button
                 type="button"
-                onClick={() => downloadLyricsLrc(currentSong, lyricsRaw)}
+                onClick={() => downloadLyricsLrc(currentSong, lyricsRaw, config.downloadSaveMode)}
                 className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.09] border border-white/10 text-[11px] text-zinc-100"
               >
                 <FileText size={12} />

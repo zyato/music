@@ -6,6 +6,7 @@ import {
   embedAudioTags,
 } from '../tagger';
 import { bridgeFetchBytes, getBridgeStatus } from './bridgeClient';
+import { saveDownloadedFile, triggerBrowserDownload } from './downloadDir';
 import { enrichSong } from './enrich';
 import { isExtProvider } from './extBridgeSource';
 import { classifyLyricsType, extractCreditsFromLyrics, fetchLyrics } from './lyrics';
@@ -53,26 +54,22 @@ export async function downloadCoverBytes(
   return null;
 }
 
-function triggerBrowserSave(bytes: Uint8Array, filename: string, mimeType: string): void {
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const blob = new Blob([buffer], { type: mimeType });
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = filename;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15_000);
-}
-
-export function downloadLyricsLrc(song: Song, lyricsText: string): void {
+export function downloadLyricsLrc(
+  song: Song,
+  lyricsText: string,
+  saveMode?: AppConfig['downloadSaveMode']
+): void {
   const content = (lyricsText || song.lyrics || '').trim();
   if (!content) return;
   const bytes = new TextEncoder().encode(content);
   const base = sanitizeFilename(song.artist ? `${song.artist} - ${song.name}` : song.name);
-  triggerBrowserSave(bytes, `${base}.lrc`, 'text/plain; charset=utf-8');
+  void saveDownloadedFile(saveMode, bytes, `${base}.lrc`, 'text/plain; charset=utf-8', {
+    fromUserGesture: true,
+  }).then((res) => {
+    if (res.status === 'awaiting_save') {
+      triggerBrowserDownload(bytes, `${base}.lrc`, 'text/plain; charset=utf-8');
+    }
+  });
 }
 
 export async function downloadSongWithTags(
@@ -240,16 +237,51 @@ export async function downloadSongWithTags(
     const mimeOut =
       ext === '.flac' ? 'audio/flac' : ext === '.m4a' ? 'audio/mp4' : 'audio/mpeg';
 
-    triggerBrowserSave(tagRes.bytes, filename, mimeOut);
+    const saveOutcome = await saveDownloadedFile(
+      cfg.downloadSaveMode,
+      tagRes.bytes,
+      filename,
+      mimeOut,
+      { fromUserGesture: false }
+    );
 
     const hasCover = Boolean(coverRes);
     const hasLyrics = classifyLyricsType(enriched.lyrics) !== '无歌词';
     const extras = [hasCover ? '已附封面' : '', hasLyrics ? '已附歌词' : '']
       .filter(Boolean)
       .join(' · ');
-    const tagSummary = tagRes.tagged
-      ? `已保存${extras ? ` (${extras})` : ''}`
-      : tagRes.warning || '已保存音频';
+
+    if (saveOutcome.status === 'awaiting_save') {
+      const promptSummary =
+        saveOutcome.reason === 'permission'
+          ? `已就绪，点击授权并保存到「${saveOutcome.dirName || '已选目录'}」`
+          : '已就绪，点击调起文件管理器选择保存目录';
+      emit({
+        stage: 'awaiting_save',
+        songName: enriched.name || rawSong.name,
+        artist: enriched.artist || rawSong.artist,
+        loaded: tagRes.bytes.length,
+        total: tagRes.bytes.length,
+        percent: 100,
+        filename,
+        tagSummary: promptSummary,
+        pendingSave: {
+          bytes: tagRes.bytes,
+          filename,
+          mimeType: mimeOut,
+          reason: saveOutcome.reason,
+          dirName: saveOutcome.dirName,
+        },
+      });
+      return { song: enriched, filename, tagSummary: promptSummary };
+    }
+
+    const baseSummary =
+      saveOutcome.status === 'cancelled'
+        ? '已取消保存'
+        : tagRes.tagged
+        ? `已保存至${saveOutcome.locationLabel}${extras ? ` (${extras})` : ''}`
+        : tagRes.warning || `已保存至${saveOutcome.locationLabel}`;
 
     emit({
       stage: 'done',
@@ -259,10 +291,10 @@ export async function downloadSongWithTags(
       total: tagRes.bytes.length,
       percent: 100,
       filename,
-      tagSummary,
+      tagSummary: baseSummary,
     });
 
-    return { song: enriched, filename, tagSummary };
+    return { song: enriched, filename, tagSummary: baseSummary };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emit({

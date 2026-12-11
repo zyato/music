@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, FolderOpen, Download, Loader2, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { formatBytes } from '../utils/format';
 
@@ -13,6 +13,8 @@ function stageLabel(stage: string): string {
       return '正在下载歌曲...';
     case 'tagging':
       return '正在封装封面与歌词...';
+    case 'awaiting_save':
+      return '下载就绪，等待选择保存目录';
     case 'done':
       return '下载完成';
     case 'error':
@@ -23,7 +25,7 @@ function stageLabel(stage: string): string {
 }
 
 export const DownloadsToast: React.FC = () => {
-  const { downloads, dismissDownload } = usePlayer();
+  const { downloads, dismissDownload, completePendingDownloadSave } = usePlayer();
 
   if (downloads.length === 0) return null;
 
@@ -32,12 +34,14 @@ export const DownloadsToast: React.FC = () => {
       {downloads.slice(-3).map((d) => (
         <div
           key={d.songKey}
-          className="animate-fade-up rounded-2xl border border-white/12 bg-zinc-900/90 backdrop-blur-2xl p-3.5 shadow-2xl shadow-black/60"
+          className="animate-fade-up rounded-2xl border border-white/12 bg-zinc-900/92 backdrop-blur-2xl p-3.5 shadow-2xl shadow-black/60"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               {d.stage === 'done' ? (
                 <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+              ) : d.stage === 'awaiting_save' ? (
+                <FolderOpen size={16} className="text-amber-300 shrink-0" />
               ) : d.stage === 'error' ? (
                 <AlertCircle size={16} className="text-rose-400 shrink-0" />
               ) : (
@@ -59,13 +63,39 @@ export const DownloadsToast: React.FC = () => {
             <button
               type="button"
               onClick={() => dismissDownload(d.songKey)}
-              className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg"
+              className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg cursor-pointer"
             >
               <X size={14} />
             </button>
           </div>
 
-          {d.stage !== 'done' && d.stage !== 'error' && (
+          {d.stage === 'awaiting_save' && d.pendingSave && (
+            <div className="mt-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void completePendingDownloadSave(d.songKey, false)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-[11px] font-semibold text-white hover:brightness-110 transition-all cursor-pointer"
+              >
+                <FolderOpen size={13} />
+                <span>
+                  {d.pendingSave.reason === 'permission'
+                    ? `保存到「${d.pendingSave.dirName || '目录'}」`
+                    : '保存到文件管理器'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void completePendingDownloadSave(d.songKey, true)}
+                title="改用浏览器默认下载"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-200 transition-colors cursor-pointer"
+              >
+                <Download size={12} />
+                <span>默认下载</span>
+              </button>
+            </div>
+          )}
+
+          {d.stage !== 'done' && d.stage !== 'error' && d.stage !== 'awaiting_save' && (
             <div className="mt-2.5 h-1 w-full rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-orange-500 via-rose-500 to-amber-300 transition-[width] duration-150"

@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { saveDownloadedFile, triggerBrowserDownload } from '../api/downloadDir';
 import { downloadSongWithTags } from '../api/downloader';
 import { enrichSong } from '../api/enrich';
 import { classifyLyricsType, extractCreditsFromLyrics, fetchLyrics } from '../api/lyrics';
-import { getPlayUrl, songIdentityKey } from '../api/musicClient';
+import { getPlayUrl, rankMatchingSongs, searchSongs, songIdentityKey } from '../api/musicClient';
 import { loadConfig, saveConfig } from '../config/appConfig';
 import type {
   AppConfig,
@@ -10,6 +11,7 @@ import type {
   LyricPrecision,
   ParsedLyricLine,
   PlayMode,
+  ProviderId,
   QualityLevel,
   Song,
 } from '../types/music';
@@ -45,6 +47,7 @@ interface PlayerContextValue {
   grantedQuality: number;
   isPlaying: boolean;
   isLoadingTrack: boolean;
+  isSwitchingSource: boolean;
   trackError: string | null;
   getPreciseTime: () => number;
   duration: number;
@@ -75,7 +78,13 @@ interface PlayerContextValue {
   toggleMute: () => void;
   cyclePlayMode: () => void;
   changeQuality: (q: QualityLevel) => void;
+  searchSourceCandidates: (
+    targetProvider: ProviderId,
+    signal?: AbortSignal
+  ) => Promise<{ candidates: Song[]; error?: string }>;
+  replaceCurrentSong: (nextSong: Song) => Promise<void>;
   startDownload: (song: Song, quality?: QualityLevel) => void;
+  completePendingDownloadSave: (songKey: string, fallbackToBrowser?: boolean) => Promise<void>;
   closeDownloadPrompt: () => void;
   dismissDownload: (songKey: string) => void;
 }
@@ -108,6 +117,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [grantedQuality, setGrantedQuality] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isLoadingTrack, setIsLoadingTrack] = useState<boolean>(false);
+  const [isSwitchingSource, setIsSwitchingSource] = useState<boolean>(false);
   const [trackError, setTrackError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
@@ -120,6 +130,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isLyricsLoading, setIsLyricsLoading] = useState<boolean>(false);
   const [lyricOffset, setLyricOffset] = useState<number>(0);
   const [downloadsMap, setDownloadsMap] = useState<Record<string, DownloadProgress>>({});
+  const downloadsMapRef = useRef<Record<string, DownloadProgress>>(downloadsMap);
+  downloadsMapRef.current = downloadsMap;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadSeqRef = useRef<number>(0);
@@ -207,7 +219,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const loadAndPlayAtIndex = useCallback(
-    async (targetSong: Song, indexInQueue: number, overrideQuality?: QualityLevel) => {
+    async (
+      targetSong: Song,
+      indexInQueue: number,
+      overrideQuality?: QualityLevel,
+      resumeAtSeconds?: number
+    ) => {
       const audio = audioRef.current;
       if (!audio) return;
 
@@ -218,7 +235,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setIsLoadingTrack(true);
       setTrackError(null);
-      setCurrentTime(0);
+      const safeResume =
+        typeof resumeAtSeconds === 'number' && Number.isFinite(resumeAtSeconds) && resumeAtSeconds > 1
+          ? resumeAtSeconds
+          : 0;
+      setCurrentTime(safeResume);
       setDuration(targetSong.duration || 0);
       setGrantedQuality(0);
       setLyricsRaw(targetSong.lyrics || '');
@@ -276,6 +297,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setGrantedQuality(playRes.quality);
         audio.src = playRes.url;
+        if (safeResume > 0) {
+          const applyResume = () => {
+            if (seq !== loadSeqRef.current) return;
+            const maxSeek =
+              Number.isFinite(audio.duration) && audio.duration > 3
+                ? audio.duration - 1.5
+                : safeResume;
+            if (safeResume < maxSeek) {
+              audio.currentTime = safeResume;
+              setCurrentTime(safeResume);
+            }
+          };
+          audio.addEventListener('loadedmetadata', applyResume, { once: true });
+        }
         audio.load();
         await audio.play();
         if (seq === loadSeqRef.current) {
@@ -534,10 +569,133 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const curIdx = currentIndexRef.current;
       const cur = curIdx >= 0 ? queueRef.current[curIdx] : null;
       if (cur) {
-        void loadAndPlayAtIndex(cur, curIdx, q);
+        const resumeTime = audioRef.current?.currentTime || 0;
+        void loadAndPlayAtIndex(cur, curIdx, q, resumeTime);
       }
     },
     [loadAndPlayAtIndex, updateConfig]
+  );
+
+  const searchSourceCandidates = useCallback(
+    async (
+      targetProvider: ProviderId,
+      signal?: AbortSignal
+    ): Promise<{ candidates: Song[]; error?: string }> => {
+      const curIdx = currentIndexRef.current;
+      const cur = curIdx >= 0 ? queueRef.current[curIdx] : null;
+      if (!cur) return { candidates: [] };
+
+      const cfg = configRef.current;
+      const query = [cur.name, cur.artist].filter(Boolean).join(' ').trim();
+      if (!query) return { candidates: [] };
+
+      try {
+        const res = await searchSongs(cfg, query, [targetProvider], 1, signal);
+        const col = res.byProvider[0];
+        if (col?.error) {
+          return { candidates: [], error: col.error };
+        }
+        return {
+          candidates: rankMatchingSongs(cur, col?.songs || [], 5),
+        };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
+        return {
+          candidates: [],
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+    []
+  );
+
+  const replaceCurrentSong = useCallback(
+    async (nextSong: Song) => {
+      const curIdx = currentIndexRef.current;
+      const cur = curIdx >= 0 ? queueRef.current[curIdx] : null;
+      if (!cur) return;
+
+      const resumeTime = audioRef.current?.currentTime || 0;
+      const cfg = configRef.current;
+
+      setIsSwitchingSource(true);
+      setTrackError(null);
+
+      try {
+        const mergedSong: Song = {
+          ...nextSong,
+          cover: nextSong.cover || cur.cover,
+          lyrics: nextSong.lyrics || cur.lyrics,
+        };
+
+        setQueue((prev) => {
+          if (curIdx < 0 || curIdx >= prev.length) return prev;
+          const copy = [...prev];
+          copy[curIdx] = mergedSong;
+          return copy;
+        });
+
+        await loadAndPlayAtIndex(mergedSong, curIdx, cfg.quality, resumeTime);
+      } finally {
+        setIsSwitchingSource(false);
+      }
+    },
+    [loadAndPlayAtIndex]
+  );
+
+  const completePendingDownloadSave = useCallback(
+    async (songKey: string, fallbackToBrowser = false) => {
+      const item = downloadsMapRef.current[songKey];
+      const pending = item?.pendingSave;
+      if (!item || !pending) return;
+
+      if (fallbackToBrowser) {
+        triggerBrowserDownload(pending.bytes, pending.filename, pending.mimeType);
+        setDownloadsMap((prev) => ({
+          ...prev,
+          [songKey]: {
+            ...item,
+            stage: 'done',
+            tagSummary: '已保存至浏览器默认下载',
+            pendingSave: undefined,
+          },
+        }));
+        return;
+      }
+
+      const mode = pending.reason === 'permission' ? 'directory' : 'file-manager';
+      const outcome = await saveDownloadedFile(
+        mode,
+        pending.bytes,
+        pending.filename,
+        pending.mimeType,
+        { fromUserGesture: true }
+      );
+
+      if (outcome.status === 'saved') {
+        setDownloadsMap((prev) => ({
+          ...prev,
+          [songKey]: {
+            ...item,
+            stage: 'done',
+            tagSummary: `已保存至${outcome.locationLabel}`,
+            pendingSave: undefined,
+          },
+        }));
+      } else if (outcome.status === 'cancelled') {
+        setDownloadsMap((prev) => ({
+          ...prev,
+          [songKey]: {
+            ...item,
+            stage: 'awaiting_save',
+            tagSummary: '已取消选择，可重新点击保存或直接下载',
+          },
+        }));
+      }
+    },
+    []
   );
 
   const closeDownloadPrompt = useCallback(() => {
@@ -607,6 +765,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       grantedQuality,
       isPlaying,
       isLoadingTrack,
+      isSwitchingSource,
       trackError,
       getPreciseTime,
       duration,
@@ -637,7 +796,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleMute,
       cyclePlayMode,
       changeQuality,
+      searchSourceCandidates,
+      replaceCurrentSong,
       startDownload,
+      completePendingDownloadSave,
       closeDownloadPrompt,
       dismissDownload,
     }),
@@ -650,6 +812,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       grantedQuality,
       isPlaying,
       isLoadingTrack,
+      isSwitchingSource,
       trackError,
       getPreciseTime,
       duration,
@@ -680,7 +843,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleMute,
       cyclePlayMode,
       changeQuality,
+      searchSourceCandidates,
+      replaceCurrentSong,
       startDownload,
+      completePendingDownloadSave,
       closeDownloadPrompt,
       dismissDownload,
     ]

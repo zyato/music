@@ -1,4 +1,4 @@
-import type { AppConfig, MotionMode, ProviderId, QualityLevel } from '../types/music';
+import type { AppConfig, DownloadSaveMode, MotionMode, ProviderId, QualityLevel } from '../types/music';
 
 export const WORKER_PROXY_URL = 'https://music-api.yato.top';
 
@@ -65,24 +65,21 @@ export function getEffectiveMotionMode(
 }
 
 export function nextMotionMode(mode: MotionMode): MotionMode {
-  if (mode === 'full') return 'standard';
-  if (mode === 'standard') return 'lite';
-  return 'full';
+  if (mode === 'lite') return 'standard';
+  if (mode === 'standard') return 'full';
+  return 'lite';
 }
 
 export function getDefaultConfig(): AppConfig {
-  const prefersReduced =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
   return {
     providers: ALL_PROVIDERS.map((p) => p.id),
     defaultProviders: ['kuwo', 'netease', 'es'],
     searchLimit: 20,
     quality: 2,
-    reducedMotion: prefersReduced,
-    motionMode: prefersReduced ? 'lite' : 'standard',
+    reducedMotion: false,
+    motionMode: 'standard',
+    downloadSaveMode: 'default',
+    downloadDirName: '',
   };
 }
 
@@ -111,6 +108,13 @@ export function loadConfig(): AppConfig {
           : 'standard'
         : defaults.motionMode || 'standard';
 
+    const downloadSaveMode: DownloadSaveMode =
+      parsed.downloadSaveMode === 'directory' ||
+      parsed.downloadSaveMode === 'file-manager' ||
+      parsed.downloadSaveMode === 'default'
+        ? parsed.downloadSaveMode
+        : 'default';
+
     return {
       ...defaults,
       providers: sanitizeProviderList(parsed.providers, defaults.providers),
@@ -125,6 +129,9 @@ export function loadConfig(): AppConfig {
           : defaults.quality,
       reducedMotion: motionMode === 'lite',
       motionMode,
+      downloadSaveMode,
+      downloadDirName:
+        typeof parsed.downloadDirName === 'string' ? parsed.downloadDirName.slice(0, 120) : '',
     };
   } catch {
     return defaults;
