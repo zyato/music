@@ -1,10 +1,12 @@
 import type {
   AppConfig,
   Artist,
+  HomeFeedResult,
   PlayUrlResult,
   Playlist,
   ProviderId,
   ProviderSearchColumn,
+  RankChart,
   Song,
 } from '../types/music';
 import { clampQualityForSource } from '../config/appConfig';
@@ -97,6 +99,43 @@ export function normalizePlaylist(raw: Record<string, unknown>): Playlist {
     cover: upgradeToHttps(firstNonEmpty(raw.cover, raw.sourcePic, raw.pic)),
     total: anyToInt(raw.total ?? raw.songCount ?? raw.musicCount),
     tag: firstNonEmpty(raw.tag) || undefined,
+  };
+}
+
+export function sanitizeChartTitle(rawName: string): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return '热门榜单';
+
+  const parts = trimmed
+    .split(/\s*[·•]\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length >= 2) {
+    const platformToken = parts[parts.length - 1];
+    let title = parts.slice(0, -1).join(' · ');
+    if (platformToken.length >= 2) {
+      title = title.split(platformToken).join('');
+    }
+    const cleaned = title.replace(/\s{2,}/g, ' ').trim();
+    if (cleaned) return cleaned;
+  }
+
+  return trimmed;
+}
+
+export function normalizeChart(raw: Record<string, unknown>): RankChart | null {
+  const source = firstNonEmpty(raw.source, raw.provider).toLowerCase() || 'kuwo';
+  const sourceId = firstNonEmpty(raw.sourceId, raw.source_id);
+  const id = firstNonEmpty(raw.id, raw.playlist_id, sourceId ? `${source}:${sourceId}` : '');
+  if (!id) return null;
+
+  return {
+    id,
+    name: sanitizeChartTitle(firstNonEmpty(raw.name, raw.title)),
+    cover: upgradeToHttps(firstNonEmpty(raw.cover, raw.pic, raw.sourcePic)),
+    source,
+    sourceId: sourceId || (id.includes(':') ? id.split(':').slice(1).join(':') : id),
   };
 }
 
@@ -487,6 +526,79 @@ export async function getGatewayLyric(
   if (!songId) return '';
   const res = await requestGatewayEvent<{ lyric?: string }>(cfg, 'GetLyric', { id: songId }, signal);
   return typeof res.lyric === 'string' ? res.lyric : '';
+}
+
+export async function getHomeFeed(
+  cfg: AppConfig,
+  signal?: AbortSignal
+): Promise<HomeFeedResult> {
+  const res = await requestGatewayEvent<{
+    charts?: Record<string, unknown>[];
+    topSongs?: Record<string, unknown>[];
+  }>(cfg, 'GetHomeFeed', {}, signal);
+
+  const rawCharts = Array.isArray(res.charts) ? res.charts : [];
+  const seenChartIds = new Set<string>();
+  const charts: RankChart[] = [];
+  for (const item of rawCharts) {
+    if (!item || typeof item !== 'object') continue;
+    const normalized = normalizeChart(item);
+    if (normalized && !seenChartIds.has(normalized.id)) {
+      seenChartIds.add(normalized.id);
+      charts.push(normalized);
+    }
+  }
+
+  const rawTopSongs = Array.isArray(res.topSongs) ? res.topSongs : [];
+  const topSongs = deduplicateSongs(
+    rawTopSongs
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => normalizeSong(item))
+  );
+
+  return { charts, topSongs };
+}
+
+export async function getChartSongs(
+  cfg: AppConfig,
+  chartId: string,
+  limit = 50,
+  signal?: AbortSignal
+): Promise<Song[]> {
+  const trimmedId = chartId.trim();
+  if (!trimmedId) return [];
+
+  const safeLimit = Math.max(10, Math.min(100, Math.trunc(limit) || 50));
+  const fallbackSource = trimmedId.includes(':') ? trimmedId.split(':')[0].toLowerCase() : 'kuwo';
+
+  const res = await requestGatewayEvent<{
+    songs?: Record<string, unknown>[];
+    musicList?: Record<string, unknown>[];
+    topList?: Record<string, unknown>[];
+  }>(
+    cfg,
+    'GetTopListById',
+    {
+      id: trimmedId,
+      page: 1,
+      limit: safeLimit,
+    },
+    signal
+  );
+
+  const rawList = Array.isArray(res.songs)
+    ? res.songs
+    : Array.isArray(res.musicList)
+    ? res.musicList
+    : Array.isArray(res.topList)
+    ? res.topList
+    : [];
+
+  return deduplicateSongs(
+    rawList
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => normalizeSong(item, fallbackSource))
+  );
 }
 
 function normalizeMatchText(text: string): string {

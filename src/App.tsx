@@ -28,6 +28,7 @@ import {
   searchPlaylists,
   searchSongs,
 } from './api/musicClient';
+import { ChartsSection } from './components/ChartsSection';
 import { CoverImage } from './components/CoverImage';
 import { DownloadQualityModal } from './components/DownloadQualityModal';
 import { DownloadsToast } from './components/DownloadsToast';
@@ -59,38 +60,6 @@ interface ProviderTabState {
 }
 
 const HISTORY_KEY = 'music.search-history.v1';
-
-const DISCOVERY_CARDS: {
-  title: string;
-  subtitle: string;
-  keyword: string;
-  mode: SearchType;
-  gradient: string;
-}[] = [
-  {
-    title: '经典华语金曲',
-    subtitle: '那些单曲循环的旋律',
-    keyword: '晴天',
-    mode: 'song',
-    gradient: 'from-orange-500/20 via-rose-500/12 to-zinc-900/70',
-  },
-  {
-    title: '热门歌手作品',
-    subtitle: '按歌手浏览全部曲目',
-    keyword: '周杰伦',
-    mode: 'artist',
-    gradient: 'from-violet-500/20 via-fuchsia-500/12 to-zinc-900/70',
-  },
-  {
-    title: '精选共享歌单',
-    subtitle: '一键播放整张歌单',
-    keyword: '华语经典',
-    mode: 'playlist',
-    gradient: 'from-sky-500/20 via-cyan-500/12 to-zinc-900/70',
-  },
-];
-
-const QUICK_TAGS = ['晴天', '稻香', '青花瓷', '夜曲', '可惜不是你', '周杰伦', '陈奕迅', '林俊杰'];
 
 function loadHistory(): string[] {
   try {
@@ -605,9 +574,9 @@ const MainShell: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-4 sm:pt-8 flex-1 space-y-5 sm:space-y-6">
+      <main className="relative z-10 max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-3 sm:pt-6 flex-1 space-y-5 sm:space-y-7">
         {/* Search Panel */}
-        <section className="rounded-2xl sm:rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-3.5 sm:p-6 shadow-xl shadow-black/25 space-y-3 sm:space-y-4">
+        <section className="rounded-2xl sm:rounded-3xl border border-white/[0.09] bg-zinc-900/65 p-3.5 sm:p-5 shadow-xl shadow-black/25 space-y-3">
           <form onSubmit={handleSubmit} className="flex flex-row gap-2 sm:gap-2.5">
             <div className="relative flex-1 flex items-center min-w-0">
               <Search
@@ -857,70 +826,8 @@ const MainShell: React.FC = () => {
             <span>正在为你寻找音乐...</span>
           </div>
         ) : !submittedKeyword ? (
-          /* Clean, Inviting Discovery Home */
-          <section className="py-6 sm:py-10 space-y-8 animate-fade-up">
-            <div className="text-center max-w-lg mx-auto space-y-2.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] text-orange-300 font-medium">
-                <Sparkles size={12} />
-                <span>随心搜索 · 在线畅听 · 歌词同步</span>
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-bold tracking-tight bg-gradient-to-r from-white via-orange-100 to-rose-200 bg-clip-text text-transparent">
-                此刻，想听什么？
-              </h2>
-              <p className="text-sm text-zinc-400">
-                输入歌名、歌手或歌单，即刻开始播放或保存至本地
-              </p>
-            </div>
-
-            {/* Curated Quick-Entry Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {DISCOVERY_CARDS.map((card, i) => (
-                <button
-                  key={card.title}
-                  type="button"
-                  style={{ animationDelay: `${i * 60}ms` }}
-                  onClick={() => {
-                    setSearchType(card.mode);
-                    setKeyword(card.keyword);
-                    void runSearch(card.keyword, card.mode, selectedProviders, 1, false);
-                  }}
-                  className={`animate-fade-up group relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br ${card.gradient} p-6 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 cursor-pointer`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                      <h3 className="text-base font-bold text-white group-hover:text-orange-200 transition-colors">
-                        {card.title}
-                      </h3>
-                      <p className="text-xs text-zinc-400">{card.subtitle}</p>
-                    </div>
-                    <span className="w-10 h-10 rounded-full bg-white/10 group-hover:bg-gradient-to-tr group-hover:from-orange-500 group-hover:to-rose-500 flex items-center justify-center text-white transition-colors">
-                      <Play size={16} className="fill-current ml-0.5" />
-                    </span>
-                  </div>
-                  <div className="mt-5 inline-flex items-center gap-1.5 text-[11px] text-zinc-300/80 bg-black/25 px-3 py-1 rounded-full border border-white/[0.07]">
-                    <span>探索「{card.keyword}」</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {/* Inspiration Pills */}
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {QUICK_TAGS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => {
-                    setKeyword(tag);
-                    void runSearch(tag, searchType, selectedProviders, 1, false);
-                  }}
-                  className="px-4 py-1.5 rounded-full border border-white/[0.09] bg-zinc-900/60 hover:bg-orange-500/20 hover:border-orange-400/40 text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer"
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </section>
+          /* Ranking-first Discovery Home */
+          <ChartsSection />
         ) : searchType === 'song' ? (
           /* Tabbed Lazy-Loaded Song Results grouped by selected provider */
           <section className="space-y-4">

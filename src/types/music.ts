@@ -84,6 +84,19 @@ export interface Playlist {
   tag?: string;
 }
 
+export interface RankChart {
+  id: string;
+  name: string;
+  cover: string;
+  source: string;
+  sourceId: string;
+}
+
+export interface HomeFeedResult {
+  charts: RankChart[];
+  topSongs: Song[];
+}
+
 export interface PlayUrlResult {
   url: string;
   vipPlayUrl?: string;
