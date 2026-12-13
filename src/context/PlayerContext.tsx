@@ -148,6 +148,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [downloadsMap, setDownloadsMap] = useState<Record<string, DownloadProgress>>({});
   const downloadsMapRef = useRef<Record<string, DownloadProgress>>(downloadsMap);
   downloadsMapRef.current = downloadsMap;
+  const downloadAbortMapRef = useRef<Map<string, AbortController>>(new Map());
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadSeqRef = useRef<number>(0);
@@ -743,18 +744,46 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setDownloadPromptSong(song);
       return;
     }
+    const songKey = songIdentityKey(song);
+    const prevAc = downloadAbortMapRef.current.get(songKey);
+    if (prevAc) {
+      prevAc.abort();
+    }
+    const ac = new AbortController();
+    downloadAbortMapRef.current.set(songKey, ac);
+
     const cfg = configRef.current;
-    void downloadSongWithTags(cfg, song, quality, (progress) => {
-      setDownloadsMap((prev) => ({
-        ...prev,
-        [progress.songKey]: progress,
-      }));
-    }).catch(() => {
-      // Error state already emitted to downloadsMap
-    });
+    void downloadSongWithTags(
+      cfg,
+      song,
+      quality,
+      (progress) => {
+        if (ac.signal.aborted || downloadAbortMapRef.current.get(songKey) !== ac) {
+          return;
+        }
+        setDownloadsMap((prev) => ({
+          ...prev,
+          [progress.songKey]: progress,
+        }));
+      },
+      ac.signal
+    )
+      .catch(() => {
+        // AbortError is intentionally ignored; other errors already emitted to downloadsMap
+      })
+      .finally(() => {
+        if (downloadAbortMapRef.current.get(songKey) === ac) {
+          downloadAbortMapRef.current.delete(songKey);
+        }
+      });
   }, []);
 
   const dismissDownload = useCallback((songKey: string) => {
+    const ac = downloadAbortMapRef.current.get(songKey);
+    if (ac) {
+      downloadAbortMapRef.current.delete(songKey);
+      ac.abort();
+    }
     setDownloadsMap((prev) => {
       const copy = { ...prev };
       delete copy[songKey];

@@ -170,9 +170,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
         });
       }
     } catch (err) {
+      const isRestrictedDir =
+        err instanceof DOMException &&
+        (err.name === 'SecurityError' || err.name === 'NotAllowedError');
       setDirFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : '目录选择失败，可改用「文件管理器保存」模式',
+        text: isRestrictedDir
+          ? '系统限制绑定根目录或系统 Download 根目录，请在文件管理器里新建或进入子文件夹（如 Music）后再点「使用此文件夹」。'
+          : err instanceof Error
+          ? err.message
+          : '目录选择失败，可改用「每次自选」模式',
       });
     } finally {
       setPickingDir(false);

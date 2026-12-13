@@ -259,15 +259,28 @@ async function saveViaMobileOrSystemPicker(
   if (win && typeof win.showSaveFilePicker === 'function') {
     try {
       const ext = getFileExtension(filename);
-      const handle = await win.showSaveFilePicker({
-        suggestedName: filename,
-        types: [
-          {
-            description: ext === '.lrc' ? '歌词文件' : '音频文件',
-            accept: { [mimeType.split(';')[0] || 'application/octet-stream']: [ext] },
-          },
-        ],
-      });
+      let handle: FileSystemFileHandleLike;
+      try {
+        handle = await win.showSaveFilePicker({
+          suggestedName: filename,
+          types: [
+            {
+              description: ext === '.lrc' ? '歌词文件' : '音频文件',
+              accept: { [mimeType.split(';')[0] || 'application/octet-stream']: [ext] },
+            },
+          ],
+        });
+      } catch (innerErr) {
+        if (
+          innerErr instanceof DOMException &&
+          (innerErr.name === 'AbortError' ||
+            innerErr.name === 'NotAllowedError' ||
+            innerErr.name === 'SecurityError')
+        ) {
+          throw innerErr;
+        }
+        handle = await win.showSaveFilePicker({ suggestedName: filename });
+      }
       const writable = await handle.createWritable();
       await writable.write(new Blob([buffer], { type: mimeType }));
       await writable.close();
