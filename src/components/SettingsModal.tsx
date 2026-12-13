@@ -425,7 +425,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 {saveMode === 'directory' && config.downloadDirName
                   ? `目录：${config.downloadDirName}`
                   : saveMode === 'file-manager'
-                  ? '文件管理器保存'
+                  ? '每次自选位置'
                   : '浏览器默认'}
               </span>
             </div>
@@ -457,29 +457,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 </p>
               </button>
 
-              {/* Mobile / System File Manager */}
-              <button
-                type="button"
-                onClick={() => {
-                  commitConfig({ downloadSaveMode: 'file-manager' });
-                  setDirFeedback(null);
-                }}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'file-manager'
-                    ? 'border-sky-500/55 bg-sky-500/12 text-white'
-                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Smartphone size={13} className="text-sky-400 shrink-0" />
-                  <span>文件管理器</span>
-                </div>
-                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  下载完成后弹出系统保存菜单
-                </p>
-              </button>
-
-              {/* Bound Local Directory (Desktop Chromium only) */}
+              {/* Bound Local Directory (Desktop Chromium & Android Chrome 132+) */}
               {caps.supportsDirectoryPicker && (
                 <button
                   type="button"
@@ -498,14 +476,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                       <FolderCheck size={13} className="text-emerald-400 shrink-0" />
                     )}
                     <span className="truncate">
-                      {config.downloadDirName ? config.downloadDirName : '绑定目录'}
+                      {config.downloadDirName ? config.downloadDirName : '选择文件夹'}
                     </span>
                   </div>
                   <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                    点击选择固定保存目录
+                    点击弹出文件管理器绑定目录
                   </p>
                 </button>
               )}
+
+              {/* Per-download System Picker / Share Sheet */}
+              <button
+                type="button"
+                onClick={() => {
+                  commitConfig({ downloadSaveMode: 'file-manager' });
+                  setDirFeedback(null);
+                }}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  saveMode === 'file-manager'
+                    ? 'border-sky-500/55 bg-sky-500/12 text-white'
+                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Smartphone size={13} className="text-sky-400 shrink-0" />
+                  <span>每次自选</span>
+                </div>
+                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  下载完成时弹出保存菜单
+                </p>
+              </button>
             </div>
 
             {saveMode === 'file-manager' && (
@@ -519,7 +519,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 {caps.supportsSaveFilePicker || caps.supportsFileShare ? (
                   <>
                     <p>
-                      手机浏览器不支持在设置里预先绑定目录。开启并保存设置后，歌曲下载完成会在页面底部出现「保存到文件管理器」按钮，点击即可调起系统菜单选择“存储到文件”或本地文件管理器。
+                      {caps.supportsDirectoryPicker
+                        ? '已开启「每次自选」：每首歌下载完成会在底部出现「保存到文件管理器」按钮，点击弹出保存菜单。如果想固定存到同一个目录，直接点上方「选择文件夹」即可。'
+                        : '当前浏览器不支持预先绑定固定目录。开启后，歌曲下载完成会在底部出现「保存到文件管理器」按钮，点击即可调起系统菜单选择“存储到文件”。'}
                     </p>
                     <button
                       type="button"
@@ -537,11 +539,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   </>
                 ) : !caps.isSecureContext ? (
                   <p>
-                    当前页面未通过 HTTPS 访问，手机浏览器禁止调起系统文件分享/保存菜单。请改用 HTTPS 地址，或选择「默认下载」。
+                    当前页面未通过 HTTPS 访问，浏览器禁止调起系统文件分享/保存菜单。请改用 HTTPS 地址，或选择「默认下载」。
                   </p>
                 ) : (
                   <p>
-                    当前手机浏览器不支持系统文件分享/保存接口，下载时会自动回退到浏览器默认下载目录。
+                    当前浏览器不支持系统文件分享/保存接口，下载时会自动回退到浏览器默认下载目录。
                   </p>
                 )}
               </div>
