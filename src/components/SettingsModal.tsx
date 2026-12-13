@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -72,8 +72,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     challengeUrl?: string;
   } | null>(null);
 
+  const latestConfigRef = useRef<AppConfig>(config);
+  latestConfigRef.current = config;
+
   const commitConfig = (patch: Partial<AppConfig>) => {
-    updateConfig({ ...config, ...patch });
+    const next = { ...latestConfigRef.current, ...patch };
+    latestConfigRef.current = next;
+    updateConfig(next);
   };
 
   useEffect(() => {
