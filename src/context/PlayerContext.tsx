@@ -701,9 +701,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const mode = pending.reason === 'permission' ? 'directory' : 'file-manager';
       const outcome = await saveDownloadedFile(
-        mode,
+        'directory',
         pending.bytes,
         pending.filename,
         pending.mimeType,

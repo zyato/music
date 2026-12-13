@@ -119,7 +119,7 @@ export interface ParsedLyricLine {
 
 export type MotionMode = 'lite' | 'standard' | 'full';
 
-export type DownloadSaveMode = 'default' | 'directory' | 'file-manager';
+export type DownloadSaveMode = 'default' | 'directory';
 
 export interface AppConfig {
   providers: ProviderId[];
@@ -137,7 +137,7 @@ export interface PendingDownloadSave {
   bytes: Uint8Array;
   filename: string;
   mimeType: string;
-  reason: 'file-manager' | 'permission';
+  reason: 'permission';
   dirName?: string;
 }
 

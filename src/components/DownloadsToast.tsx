@@ -14,7 +14,7 @@ function stageLabel(stage: string): string {
     case 'tagging':
       return '正在封装封面与歌词...';
     case 'awaiting_save':
-      return '下载就绪，等待选择保存目录';
+      return '下载就绪，等待目录写入授权';
     case 'done':
       return '下载完成';
     case 'error':
@@ -77,11 +77,7 @@ export const DownloadsToast: React.FC = () => {
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-[11px] font-semibold text-white hover:brightness-110 transition-all cursor-pointer"
               >
                 <FolderOpen size={13} />
-                <span>
-                  {d.pendingSave.reason === 'permission'
-                    ? `保存到「${d.pendingSave.dirName || '目录'}」`
-                    : '保存到文件管理器'}
-                </span>
+                <span>{`保存到「${d.pendingSave.dirName || '目录'}」`}</span>
               </button>
               <button
                 type="button"

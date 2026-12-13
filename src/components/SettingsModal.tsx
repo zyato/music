@@ -16,7 +16,6 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
-  Smartphone,
   Wifi,
   X,
 } from 'lucide-react';
@@ -144,14 +143,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   };
 
   const handlePickDirectory = async () => {
-    if (!caps.supportsDirectoryPicker) {
-      commitConfig({ downloadSaveMode: 'file-manager' });
-      setDirFeedback({
-        ok: true,
-        text: '当前手机/浏览器不支持固定目录绑定，已为您切换为「文件管理器保存」模式，下载时可自由选择保存目录。',
-      });
-      return;
-    }
+    if (!caps.supportsDirectoryPicker) return;
 
     setPickingDir(true);
     setDirFeedback(null);
@@ -170,7 +162,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     } catch (err) {
       setDirFeedback({
         ok: false,
-        text: err instanceof Error ? err.message : '目录选择失败，可改用「文件管理器保存」模式',
+        text: err instanceof Error ? err.message : '目录选择失败',
       });
     } finally {
       setPickingDir(false);
@@ -386,127 +378,105 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
             </div>
           </section>
 
-          {/* Section 2: Download Directory (Desktop + Mobile File Manager) */}
-          <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
-                <FolderOpen size={14} className="text-amber-400" />
-                <span>音乐下载目录</span>
+          {/* Section 2: Download Directory (Desktop File System Access API only) */}
+          {caps.supportsDirectoryPicker && (
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                  <FolderOpen size={14} className="text-amber-400" />
+                  <span>音乐下载目录</span>
+                </div>
+                <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 truncate max-w-[170px]">
+                  {saveMode === 'directory' && config.downloadDirName
+                    ? `目录：${config.downloadDirName}`
+                    : '浏览器默认'}
+                </span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 truncate max-w-[170px]">
-                {saveMode === 'directory' && config.downloadDirName
-                  ? `目录：${config.downloadDirName}`
-                  : saveMode === 'file-manager'
-                  ? '文件管理器保存'
-                  : '浏览器默认'}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {/* Browser Default */}
-              <button
-                type="button"
-                onClick={() => {
-                  commitConfig({ downloadSaveMode: 'default' });
-                  setDirFeedback(null);
-                }}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'default'
-                    ? 'border-orange-500/55 bg-orange-500/12 text-white'
-                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <HardDriveDownload size={13} className="text-orange-400 shrink-0" />
-                  <span>默认下载</span>
-                </div>
-                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  直接存入系统默认下载文件夹
-                </p>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {/* Browser Default */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    commitConfig({ downloadSaveMode: 'default' });
+                    setDirFeedback(null);
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    saveMode === 'default'
+                      ? 'border-orange-500/55 bg-orange-500/12 text-white'
+                      : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <HardDriveDownload size={13} className="text-orange-400 shrink-0" />
+                    <span>默认下载</span>
+                  </div>
+                  <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                    直接存入系统默认下载文件夹
+                  </p>
+                </button>
 
-              {/* Mobile / System File Manager */}
-              <button
-                type="button"
-                onClick={() => {
-                  commitConfig({ downloadSaveMode: 'file-manager' });
-                  setDirFeedback(null);
-                }}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'file-manager'
-                    ? 'border-sky-500/55 bg-sky-500/12 text-white'
-                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Smartphone size={13} className="text-sky-400 shrink-0" />
-                  <span>文件管理器</span>
-                </div>
-                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  适配手机，保存时自选文件夹
-                </p>
-              </button>
-
-              {/* Bound Local Directory */}
-              <button
-                type="button"
-                disabled={pickingDir}
-                onClick={() => void handlePickDirectory()}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  saveMode === 'directory' && config.downloadDirName
-                    ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
-                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  {pickingDir ? (
-                    <Loader2 size={13} className="animate-spin text-emerald-400 shrink-0" />
-                  ) : (
-                    <FolderCheck size={13} className="text-emerald-400 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {config.downloadDirName ? config.downloadDirName : '绑定目录'}
-                  </span>
-                </div>
-                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  {caps.supportsDirectoryPicker ? '点击选择固定保存目录' : '自动适配手机文件管理器'}
-                </p>
-              </button>
-            </div>
-
-            {saveMode === 'directory' && config.downloadDirName && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-[11px] text-emerald-200">
-                <span className="truncate">当前绑定目录：{config.downloadDirName}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handlePickDirectory()}
-                    className="text-emerald-300 hover:text-white underline cursor-pointer"
-                  >
-                    更换
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleClearDirectory()}
-                    className="inline-flex items-center gap-0.5 text-zinc-400 hover:text-white cursor-pointer"
-                  >
-                    <RotateCcw size={11} />
-                    <span>清除</span>
-                  </button>
-                </div>
+                {/* Bound Local Directory */}
+                <button
+                  type="button"
+                  disabled={pickingDir}
+                  onClick={() => void handlePickDirectory()}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    saveMode === 'directory' && config.downloadDirName
+                      ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
+                      : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    {pickingDir ? (
+                      <Loader2 size={13} className="animate-spin text-emerald-400 shrink-0" />
+                    ) : (
+                      <FolderCheck size={13} className="text-emerald-400 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {config.downloadDirName ? config.downloadDirName : '绑定目录'}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                    点击选择固定保存目录
+                  </p>
+                </button>
               </div>
-            )}
 
-            {dirFeedback && (
-              <p
-                className={`text-[11px] leading-relaxed ${
-                  dirFeedback.ok ? 'text-emerald-300/90' : 'text-amber-300/90'
-                }`}
-              >
-                {dirFeedback.text}
-              </p>
-            )}
-          </section>
+              {saveMode === 'directory' && config.downloadDirName && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-[11px] text-emerald-200">
+                  <span className="truncate">当前绑定目录：{config.downloadDirName}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handlePickDirectory()}
+                      className="text-emerald-300 hover:text-white underline cursor-pointer"
+                    >
+                      更换
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleClearDirectory()}
+                      className="inline-flex items-center gap-0.5 text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw size={11} />
+                      <span>清除</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {dirFeedback && (
+                <p
+                  className={`text-[11px] leading-relaxed ${
+                    dirFeedback.ok ? 'text-emerald-300/90' : 'text-amber-300/90'
+                  }`}
+                >
+                  {dirFeedback.text}
+                </p>
+              )}
+            </section>
+          )}
 
           {/* Section 3: Audio Sources (Moved from main page) */}
           <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 space-y-3.5">

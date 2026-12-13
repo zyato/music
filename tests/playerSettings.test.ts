@@ -82,7 +82,7 @@ describe('localStorage settings persistence', () => {
       motionMode: 'full' as const,
       reducedMotion: false,
       playMode: 'shuffle' as const,
-      downloadSaveMode: 'file-manager' as const,
+      downloadSaveMode: 'directory' as const,
       downloadDirName: 'MyMusic',
     };
 
@@ -95,7 +95,7 @@ describe('localStorage settings persistence', () => {
     expect(reloaded.motionMode).toBe('full');
     expect(reloaded.reducedMotion).toBe(false);
     expect(reloaded.playMode).toBe('shuffle');
-    expect(reloaded.downloadSaveMode).toBe('file-manager');
+    expect(reloaded.downloadSaveMode).toBe('directory');
     expect(reloaded.downloadDirName).toBe('MyMusic');
   });
 
@@ -108,7 +108,7 @@ describe('localStorage settings persistence', () => {
         quality: 99,
         motionMode: 'invalid',
         playMode: 'bogus',
-        downloadSaveMode: 'unknown',
+        downloadSaveMode: 'file-manager',
       })
     );
 

@@ -22,13 +22,6 @@ type WindowWithFsAccess = Window & {
     mode?: 'read' | 'readwrite';
     startIn?: string;
   }) => Promise<FileSystemDirectoryHandleLike>;
-  showSaveFilePicker?: (options?: {
-    suggestedName?: string;
-    types?: Array<{
-      description?: string;
-      accept: Record<string, string[]>;
-    }>;
-  }) => Promise<FileSystemFileHandleLike>;
 };
 
 const DB_NAME = 'music-download-fs.v1';
@@ -37,50 +30,20 @@ const DIR_HANDLE_KEY = 'download-directory';
 
 export interface DownloadStorageCapabilities {
   supportsDirectoryPicker: boolean;
-  supportsSaveFilePicker: boolean;
-  supportsFileShare: boolean;
-  isMobile: boolean;
 }
 
 export function getDownloadStorageCapabilities(): DownloadStorageCapabilities {
   if (typeof window === 'undefined') {
     return {
       supportsDirectoryPicker: false,
-      supportsSaveFilePicker: false,
-      supportsFileShare: false,
-      isMobile: false,
     };
   }
 
   const win = window as WindowWithFsAccess;
   const supportsDirectoryPicker = typeof win.showDirectoryPicker === 'function';
-  const supportsSaveFilePicker = typeof win.showSaveFilePicker === 'function';
-
-  let supportsFileShare = false;
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    typeof File === 'function'
-  ) {
-    try {
-      const probe = new File([new Uint8Array([0])], 'probe.mp3', { type: 'audio/mpeg' });
-      supportsFileShare = navigator.canShare({ files: [probe] });
-    } catch {
-      supportsFileShare = false;
-    }
-  }
-
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const coarsePointer =
-    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MiuiBrowser/i.test(ua) || coarsePointer;
 
   return {
     supportsDirectoryPicker,
-    supportsSaveFilePicker,
-    supportsFileShare,
-    isMobile,
   };
 }
 
@@ -156,7 +119,7 @@ export async function pickDownloadDirectory(): Promise<{ name: string } | null> 
   if (typeof window === 'undefined') return null;
   const win = window as WindowWithFsAccess;
   if (typeof win.showDirectoryPicker !== 'function') {
-    throw new Error('当前浏览器不支持直接绑定目录，请使用「手机文件管理器保存」模式');
+    throw new Error('当前浏览器不支持绑定本地下载目录');
   }
 
   try {
@@ -236,79 +199,9 @@ async function writeToDirectoryHandle(
   }
 }
 
-function getFileExtension(filename: string): string {
-  const idx = filename.lastIndexOf('.');
-  return idx >= 0 ? filename.slice(idx).toLowerCase() : '.mp3';
-}
-
-async function saveViaMobileOrSystemPicker(
-  bytes: Uint8Array,
-  filename: string,
-  mimeType: string
-): Promise<'saved' | 'cancelled' | 'needs-gesture' | 'unsupported'> {
-  const win = typeof window !== 'undefined' ? (window as WindowWithFsAccess) : null;
-  const buffer = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength
-  ) as ArrayBuffer;
-
-  if (win && typeof win.showSaveFilePicker === 'function') {
-    try {
-      const ext = getFileExtension(filename);
-      const handle = await win.showSaveFilePicker({
-        suggestedName: filename,
-        types: [
-          {
-            description: ext === '.lrc' ? '歌词文件' : '音频文件',
-            accept: { [mimeType.split(';')[0] || 'application/octet-stream']: [ext] },
-          },
-        ],
-      });
-      const writable = await handle.createWritable();
-      await writable.write(new Blob([buffer], { type: mimeType }));
-      await writable.close();
-      return 'saved';
-    } catch (err) {
-      if (err instanceof DOMException) {
-        if (err.name === 'AbortError') return 'cancelled';
-        if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
-          return 'needs-gesture';
-        }
-      }
-    }
-  }
-
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    typeof File === 'function'
-  ) {
-    try {
-      const file = new File([buffer], filename, { type: mimeType });
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: filename,
-        });
-        return 'saved';
-      }
-    } catch (err) {
-      if (err instanceof DOMException) {
-        if (err.name === 'AbortError') return 'cancelled';
-        if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
-          return 'needs-gesture';
-        }
-      }
-    }
-  }
-
-  return 'unsupported';
-}
-
 export type SaveFileOutcome =
   | { status: 'saved'; locationLabel: string }
-  | { status: 'awaiting_save'; reason: 'file-manager' | 'permission'; dirName?: string }
+  | { status: 'awaiting_save'; reason: 'permission'; dirName?: string }
   | { status: 'cancelled' };
 
 export async function saveDownloadedFile(
@@ -331,19 +224,6 @@ export async function saveDownloadedFile(
       if (res === 'needs-permission') {
         return { status: 'awaiting_save', reason: 'permission', dirName: handle.name };
       }
-    }
-  }
-
-  if (effectiveMode === 'file-manager') {
-    const res = await saveViaMobileOrSystemPicker(bytes, filename, mimeType);
-    if (res === 'saved') {
-      return { status: 'saved', locationLabel: '文件管理器' };
-    }
-    if (res === 'cancelled') {
-      return { status: 'cancelled' };
-    }
-    if (res === 'needs-gesture') {
-      return { status: 'awaiting_save', reason: 'file-manager' };
     }
   }
 

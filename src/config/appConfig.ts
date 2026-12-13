@@ -125,11 +125,7 @@ export function loadConfig(): AppConfig {
         : defaults.playMode || 'loop';
 
     const downloadSaveMode: DownloadSaveMode =
-      parsed.downloadSaveMode === 'directory' ||
-      parsed.downloadSaveMode === 'file-manager' ||
-      parsed.downloadSaveMode === 'default'
-        ? parsed.downloadSaveMode
-        : 'default';
+      parsed.downloadSaveMode === 'directory' ? 'directory' : 'default';
 
     return {
       ...defaults,

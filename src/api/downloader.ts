@@ -252,10 +252,7 @@ export async function downloadSongWithTags(
       .join(' · ');
 
     if (saveOutcome.status === 'awaiting_save') {
-      const promptSummary =
-        saveOutcome.reason === 'permission'
-          ? `已就绪，点击授权并保存到「${saveOutcome.dirName || '已选目录'}」`
-          : '已就绪，点击调起文件管理器选择保存目录';
+      const promptSummary = `已就绪，点击授权并保存到「${saveOutcome.dirName || '已选目录'}」`;
       emit({
         stage: 'awaiting_save',
         songName: enriched.name || rawSong.name,
