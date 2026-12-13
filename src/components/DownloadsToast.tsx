@@ -63,8 +63,6 @@ export const DownloadsToast: React.FC = () => {
             <button
               type="button"
               onClick={() => dismissDownload(d.songKey)}
-              title={d.stage === 'done' || d.stage === 'error' ? '关闭' : '取消下载'}
-              aria-label={d.stage === 'done' || d.stage === 'error' ? '关闭' : '取消下载'}
               className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg cursor-pointer"
             >
               <X size={14} />

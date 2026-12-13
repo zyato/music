@@ -207,10 +207,6 @@ export async function downloadSongWithTags(
       throw new Error('下载到的音频数据为空');
     }
 
-    if (signal?.aborted) {
-      throw new DOMException('已取消下载', 'AbortError');
-    }
-
     // 4. Detect real format from magic bytes & embed metadata tags
     emit({
       stage: 'tagging',
@@ -233,10 +229,6 @@ export async function downloadSongWithTags(
       coverData: coverRes?.data,
       coverMime: coverRes?.mime,
     });
-
-    if (signal?.aborted) {
-      throw new DOMException('已取消下载', 'AbortError');
-    }
 
     const baseName = sanitizeFilename(
       enriched.artist ? `${enriched.artist} - ${enriched.name}` : enriched.name || enriched.id
@@ -304,9 +296,6 @@ export async function downloadSongWithTags(
 
     return { song: enriched, filename, tagSummary: baseSummary };
   } catch (err) {
-    if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-      throw err;
-    }
     const msg = err instanceof Error ? err.message : String(err);
     emit({
       stage: 'error',

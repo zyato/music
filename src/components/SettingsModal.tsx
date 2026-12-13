@@ -26,7 +26,6 @@ import {
   getDownloadStorageCapabilities,
   getSavedDirectoryHandle,
   pickDownloadDirectory,
-  testFileManagerPicker,
 } from '../api/downloadDir';
 import { isExtProvider, openExtVerifyPage } from '../api/extBridgeSource';
 import { searchSongs } from '../api/musicClient';
@@ -61,7 +60,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [dirFeedback, setDirFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [pickingDir, setPickingDir] = useState(false);
-  const [testingFileManager, setTestingFileManager] = useState(false);
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -170,16 +168,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
         });
       }
     } catch (err) {
-      const isRestrictedDir =
-        err instanceof DOMException &&
-        (err.name === 'SecurityError' || err.name === 'NotAllowedError');
       setDirFeedback({
         ok: false,
-        text: isRestrictedDir
-          ? '系统限制绑定根目录或系统 Download 根目录，请在文件管理器里新建或进入子文件夹（如 Music）后再点「使用此文件夹」。'
-          : err instanceof Error
-          ? err.message
-          : '目录选择失败，可改用「每次自选」模式',
+        text: err instanceof Error ? err.message : '目录选择失败，可改用「文件管理器保存」模式',
       });
     } finally {
       setPickingDir(false);
@@ -193,37 +184,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
       downloadDirName: '',
     });
     setDirFeedback({ ok: true, text: '已恢复为浏览器默认下载目录。' });
-  };
-
-  const handleTestFileManager = async () => {
-    setTestingFileManager(true);
-    setDirFeedback(null);
-    try {
-      const res = await testFileManagerPicker();
-      if (res === 'opened') {
-        setDirFeedback({
-          ok: true,
-          text: '系统保存菜单调起成功，后续下载歌曲完成后点击底部「保存到文件管理器」即可自选目录。',
-        });
-      } else if (res === 'cancelled') {
-        setDirFeedback({
-          ok: true,
-          text: '已成功弹出系统保存/分享菜单（已取消测试保存），下载歌曲时可正常使用。',
-        });
-      } else if (res === 'insecure') {
-        setDirFeedback({
-          ok: false,
-          text: '当前为非 HTTPS 页面，手机浏览器限制调起系统保存菜单，请通过 HTTPS 打开后再试。',
-        });
-      } else {
-        setDirFeedback({
-          ok: false,
-          text: '当前浏览器不支持系统文件保存/分享接口，下载时将自动回退到浏览器默认下载。',
-        });
-      }
-    } finally {
-      setTestingFileManager(false);
-    }
   };
 
   const handleTest = async () => {
@@ -437,16 +397,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 {saveMode === 'directory' && config.downloadDirName
                   ? `目录：${config.downloadDirName}`
                   : saveMode === 'file-manager'
-                  ? '每次自选位置'
+                  ? '文件管理器保存'
                   : '浏览器默认'}
               </span>
             </div>
 
-            <div
-              className={`grid grid-cols-1 gap-2 ${
-                caps.supportsDirectoryPicker ? 'sm:grid-cols-3' : 'grid-cols-2'
-              }`}
-            >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {/* Browser Default */}
               <button
                 type="button"
@@ -469,35 +425,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 </p>
               </button>
 
-              {/* Bound Local Directory (Desktop Chromium & Android Chrome 132+) */}
-              {caps.supportsDirectoryPicker && (
-                <button
-                  type="button"
-                  disabled={pickingDir}
-                  onClick={() => void handlePickDirectory()}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    saveMode === 'directory' && config.downloadDirName
-                      ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
-                      : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold">
-                    {pickingDir ? (
-                      <Loader2 size={13} className="animate-spin text-emerald-400 shrink-0" />
-                    ) : (
-                      <FolderCheck size={13} className="text-emerald-400 shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {config.downloadDirName ? config.downloadDirName : '选择文件夹'}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                    点击弹出文件管理器绑定目录
-                  </p>
-                </button>
-              )}
-
-              {/* Per-download System Picker / Share Sheet */}
+              {/* Mobile / System File Manager */}
               <button
                 type="button"
                 onClick={() => {
@@ -512,54 +440,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               >
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
                   <Smartphone size={13} className="text-sky-400 shrink-0" />
-                  <span>每次自选</span>
+                  <span>文件管理器</span>
                 </div>
                 <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                  下载完成时弹出保存菜单
+                  适配手机，保存时自选文件夹
+                </p>
+              </button>
+
+              {/* Bound Local Directory */}
+              <button
+                type="button"
+                disabled={pickingDir}
+                onClick={() => void handlePickDirectory()}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  saveMode === 'directory' && config.downloadDirName
+                    ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
+                    : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  {pickingDir ? (
+                    <Loader2 size={13} className="animate-spin text-emerald-400 shrink-0" />
+                  ) : (
+                    <FolderCheck size={13} className="text-emerald-400 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {config.downloadDirName ? config.downloadDirName : '绑定目录'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
+                  {caps.supportsDirectoryPicker ? '点击选择固定保存目录' : '自动适配手机文件管理器'}
                 </p>
               </button>
             </div>
-
-            {saveMode === 'file-manager' && (
-              <div
-                className={`rounded-xl border px-3 py-2.5 text-[11px] leading-relaxed space-y-2 ${
-                  caps.supportsSaveFilePicker || caps.supportsFileShare
-                    ? 'border-sky-500/25 bg-sky-500/[0.08] text-sky-100/90'
-                    : 'border-amber-500/25 bg-amber-500/[0.08] text-amber-200/90'
-                }`}
-              >
-                {caps.supportsSaveFilePicker || caps.supportsFileShare ? (
-                  <>
-                    <p>
-                      {caps.supportsDirectoryPicker
-                        ? '已开启「每次自选」：每首歌下载完成会在底部出现「保存到文件管理器」按钮，点击弹出保存菜单。如果想固定存到同一个目录，直接点上方「选择文件夹」即可。'
-                        : '当前浏览器不支持预先绑定固定目录。开启后，歌曲下载完成会在底部出现「保存到文件管理器」按钮，点击即可调起系统菜单选择“存储到文件”。'}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={testingFileManager}
-                      onClick={() => void handleTestFileManager()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25 text-[11px] font-medium text-sky-100 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      {testingFileManager ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <FolderOpen size={12} />
-                      )}
-                      <span>测试调起系统保存菜单</span>
-                    </button>
-                  </>
-                ) : !caps.isSecureContext ? (
-                  <p>
-                    当前页面未通过 HTTPS 访问，浏览器禁止调起系统文件分享/保存菜单。请改用 HTTPS 地址，或选择「默认下载」。
-                  </p>
-                ) : (
-                  <p>
-                    当前浏览器不支持系统文件分享/保存接口，下载时会自动回退到浏览器默认下载目录。
-                  </p>
-                )}
-              </div>
-            )}
 
             {saveMode === 'directory' && config.downloadDirName && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-[11px] text-emerald-200">
