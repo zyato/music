@@ -18,6 +18,7 @@ import type {
 import { parseLrc } from '../utils/lrcParser';
 
 const QUEUE_STORAGE_KEY = 'music.queue.v1';
+const CURRENT_INDEX_STORAGE_KEY = 'music.current-index.v1';
 const VOLUME_STORAGE_KEY = 'music.volume.v1';
 const DEFAULT_VOLUME = 0.85;
 
@@ -109,11 +110,26 @@ function loadSavedQueue(): Song[] {
   }
 }
 
+function loadSavedCurrentIndex(queueLength: number): number {
+  if (typeof window === 'undefined' || queueLength <= 0) return -1;
+  try {
+    const raw = window.localStorage.getItem(CURRENT_INDEX_STORAGE_KEY);
+    if (raw === null) return -1;
+    const idx = Number.parseInt(raw, 10);
+    return Number.isFinite(idx) && idx >= 0 && idx < queueLength ? idx : -1;
+  } catch {
+    return -1;
+  }
+}
+
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfigState] = useState<AppConfig>(() => loadConfig());
   const [downloadPromptSong, setDownloadPromptSong] = useState<Song | null>(null);
-  const [queue, setQueue] = useState<Song[]>(() => loadSavedQueue());
-  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+  const initialQueue = useMemo(() => loadSavedQueue(), []);
+  const [queue, setQueue] = useState<Song[]>(initialQueue);
+  const [currentIndex, setCurrentIndex] = useState<number>(() =>
+    loadSavedCurrentIndex(initialQueue.length)
+  );
   const [grantedQuality, setGrantedQuality] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isLoadingTrack, setIsLoadingTrack] = useState<boolean>(false);
@@ -124,7 +140,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const initialVolState = useMemo(() => loadSavedVolume(), []);
   const [volume, setVolumeState] = useState<number>(initialVolState.volume);
   const [muted, setMuted] = useState<boolean>(initialVolState.muted);
-  const [playMode, setPlayMode] = useState<PlayMode>('loop');
+  const [playMode, setPlayMode] = useState<PlayMode>(() => config.playMode || 'loop');
 
   const [lyricsRaw, setLyricsRaw] = useState<string>('');
   const [isLyricsLoading, setIsLyricsLoading] = useState<boolean>(false);
@@ -156,7 +172,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lyricsPrecision = useMemo(() => classifyLyricsType(lyricsRaw), [lyricsRaw]);
 
   const updateConfig = useCallback((next: AppConfig) => {
+    configRef.current = next;
     setConfigState(next);
+    if (next.playMode && next.playMode !== playModeRef.current) {
+      playModeRef.current = next.playMode;
+      setPlayMode(next.playMode);
+    }
     saveConfig(next);
   }, []);
 
@@ -168,6 +189,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // ignore storage errors
     }
   }, [queue]);
+
+  // Persist current track index
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CURRENT_INDEX_STORAGE_KEY, String(currentIndex));
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentIndex]);
 
   // Persist volume & mute preference
   useEffect(() => {
@@ -554,13 +584,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const cyclePlayMode = useCallback(() => {
-    setPlayMode((prev) => {
-      if (prev === 'loop') return 'single';
-      if (prev === 'single') return 'shuffle';
-      if (prev === 'shuffle') return 'sequence';
-      return 'loop';
-    });
-  }, []);
+    const prev = playModeRef.current;
+    const nextMode: PlayMode =
+      prev === 'loop'
+        ? 'single'
+        : prev === 'single'
+        ? 'shuffle'
+        : prev === 'shuffle'
+        ? 'sequence'
+        : 'loop';
+    playModeRef.current = nextMode;
+    setPlayMode(nextMode);
+    updateConfig({ ...configRef.current, playMode: nextMode });
+  }, [updateConfig]);
 
   const changeQuality = useCallback(
     (q: QualityLevel) => {

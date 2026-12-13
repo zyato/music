@@ -128,6 +128,7 @@ export interface AppConfig {
   quality: QualityLevel;
   reducedMotion: boolean;
   motionMode?: MotionMode;
+  playMode?: PlayMode;
   downloadSaveMode?: DownloadSaveMode;
   downloadDirName?: string;
 }

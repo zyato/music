@@ -34,10 +34,18 @@ import {
   BUILTIN_PROVIDERS,
   EXT_ACTIVE_PROVIDERS,
   EXT_INACTIVE_PROVIDERS,
+  getEffectiveMotionMode,
   QUALITY_OPTIONS,
 } from '../config/appConfig';
 import { usePlayer } from '../context/PlayerContext';
-import type { AppConfig, DownloadSaveMode, ProviderId, QualityLevel } from '../types/music';
+import type {
+  AppConfig,
+  DownloadSaveMode,
+  MotionMode,
+  PlayMode,
+  ProviderId,
+  QualityLevel,
+} from '../types/music';
 
 interface SettingsModalProps {
   open: boolean;
@@ -49,7 +57,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   const bridge = useBridgeStatus();
   const caps = useMemo(() => getDownloadStorageCapabilities(), []);
 
-  const [draft, setDraft] = useState<AppConfig>(config);
   const [showInactiveSources, setShowInactiveSources] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [dirFeedback, setDirFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -65,9 +72,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     challengeUrl?: string;
   } | null>(null);
 
+  const commitConfig = (patch: Partial<AppConfig>) => {
+    updateConfig({ ...config, ...patch });
+  };
+
   useEffect(() => {
     if (!open) return;
-    setDraft(config);
     setTestResult(null);
     setExtTestResult(null);
     setDirFeedback(null);
@@ -77,11 +87,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     void getSavedDirectoryHandle().then((handle) => {
       if (cancelled) return;
       if (handle?.name) {
-        setDraft((prev) =>
-          prev.downloadDirName === handle.name ? prev : { ...prev, downloadDirName: handle.name }
-        );
+        if (config.downloadDirName !== handle.name) {
+          updateConfig({ ...config, downloadDirName: handle.name });
+        }
       } else if (config.downloadSaveMode === 'directory') {
-        setDraft((prev) => ({ ...prev, downloadSaveMode: 'default', downloadDirName: '' }));
+        updateConfig({ ...config, downloadSaveMode: 'default', downloadDirName: '' });
       }
     });
 
@@ -93,45 +103,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
       cancelled = true;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, config, onClose]);
+    // Only reset transient modal feedback when opening/closing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, onClose]);
 
   if (!open) return null;
 
-  const selectedProviders = draft.defaultProviders;
-  const saveMode: DownloadSaveMode = draft.downloadSaveMode || 'default';
+  const selectedProviders = config.defaultProviders;
+  const saveMode: DownloadSaveMode = config.downloadSaveMode || 'default';
+  const motionMode = getEffectiveMotionMode(config);
+  const playMode: PlayMode = config.playMode || 'loop';
 
   const toggleProvider = (id: ProviderId) => {
     if (selectedProviders.includes(id)) {
       const next = selectedProviders.filter((p) => p !== id);
       if (next.length === 0) return;
-      setDraft({ ...draft, defaultProviders: next });
+      commitConfig({ defaultProviders: next });
     } else {
-      setDraft({ ...draft, defaultProviders: [...selectedProviders, id] });
+      commitConfig({ defaultProviders: [...selectedProviders, id] });
     }
   };
 
   const resetBuiltinProviders = () => {
-    setDraft({ ...draft, defaultProviders: ['kuwo', 'netease', 'es'] });
+    commitConfig({ defaultProviders: ['kuwo', 'netease', 'es'] });
   };
 
   const selectAllExtProviders = () => {
     const merged = Array.from(
       new Set<ProviderId>([...selectedProviders, ...EXT_ACTIVE_PROVIDERS.map((p) => p.id)])
     );
-    setDraft({ ...draft, defaultProviders: merged });
+    commitConfig({ defaultProviders: merged });
   };
 
   const clearExtProviders = () => {
     const rest = selectedProviders.filter((id) => !isExtProvider(id));
-    setDraft({ ...draft, defaultProviders: rest.length > 0 ? rest : ['kuwo', 'netease'] });
+    commitConfig({ defaultProviders: rest.length > 0 ? rest : ['kuwo', 'netease'] });
   };
 
   const handlePickDirectory = async () => {
     if (!caps.supportsDirectoryPicker) {
-      setDraft((prev) => ({
-        ...prev,
-        downloadSaveMode: 'file-manager',
-      }));
+      commitConfig({ downloadSaveMode: 'file-manager' });
       setDirFeedback({
         ok: true,
         text: '当前手机/浏览器不支持固定目录绑定，已为您切换为「文件管理器保存」模式，下载时可自由选择保存目录。',
@@ -144,11 +155,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     try {
       const res = await pickDownloadDirectory();
       if (res) {
-        setDraft((prev) => ({
-          ...prev,
+        commitConfig({
           downloadSaveMode: 'directory',
           downloadDirName: res.name,
-        }));
+        });
         setDirFeedback({
           ok: true,
           text: `已绑定下载目录「${res.name}」，后续下载将直接写入该文件夹。`,
@@ -166,11 +176,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
 
   const handleClearDirectory = async () => {
     await clearSavedDirectoryHandle();
-    setDraft((prev) => ({
-      ...prev,
+    commitConfig({
       downloadSaveMode: 'default',
       downloadDirName: '',
-    }));
+    });
     setDirFeedback({ ok: true, text: '已恢复为浏览器默认下载目录。' });
   };
 
@@ -205,16 +214,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     }
   };
 
-  const handleSave = () => {
-    updateConfig(draft);
-    onClose();
-  };
-
   const handleTest = async () => {
     setTesting(true);
     setTestResult(null);
     try {
-      const { songs, warnings } = await searchSongs(draft, '晴天', ['kuwo'], 1);
+      const { songs, warnings } = await searchSongs(config, '晴天', ['kuwo'], 1);
       if (songs.length === 0 && warnings.length > 0) {
         setTestResult({ ok: false, text: warnings.join('; ') });
       } else {
@@ -237,7 +241,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     setExtTesting(true);
     setExtTestResult(null);
     try {
-      const { songs, byProvider } = await searchSongs(draft, '晴天', ['ext_netease'], 1);
+      const { songs, byProvider } = await searchSongs(config, '晴天', ['ext_netease'], 1);
       const col = byProvider[0];
       if (col?.challengeUrl) {
         setExtTestResult({
@@ -308,12 +312,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               <label className="block text-[11px] text-zinc-400">默认播放与下载音质</label>
               <div className="grid grid-cols-3 gap-2">
                 {QUALITY_OPTIONS.map((q) => {
-                  const active = draft.quality === q.value;
+                  const active = config.quality === q.value;
                   return (
                     <button
                       key={q.value}
                       type="button"
-                      onClick={() => setDraft({ ...draft, quality: q.value as QualityLevel })}
+                      onClick={() => commitConfig({ quality: q.value as QualityLevel })}
                       className={`px-2.5 py-2.5 rounded-xl border text-center transition-all cursor-pointer ${
                         active
                           ? 'border-orange-500/60 bg-orange-500/15 text-orange-100 shadow-sm shadow-orange-500/10'
@@ -322,6 +326,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                     >
                       <div className="font-semibold text-xs">{q.short}</div>
                       <div className="text-[10px] text-zinc-400 truncate mt-0.5">{q.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+              <label className="block text-[11px] text-zinc-400">界面动效</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'lite', label: '轻量', desc: '省电流畅' },
+                    { id: 'standard', label: '普通', desc: '星空动效' },
+                    { id: 'full', label: '炫彩', desc: '全效流光' },
+                  ] as { id: MotionMode; label: string; desc: string }[]
+                ).map((m) => {
+                  const active = motionMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        commitConfig({ motionMode: m.id, reducedMotion: m.id === 'lite' })
+                      }
+                      className={`px-2.5 py-2 rounded-xl border text-center transition-all cursor-pointer ${
+                        active
+                          ? 'border-sky-400/60 bg-sky-500/15 text-sky-100'
+                          : 'border-white/[0.08] bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900 hover:border-white/15'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs">{m.label}</div>
+                      <div className="text-[10px] text-zinc-400 truncate mt-0.5">{m.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+              <label className="block text-[11px] text-zinc-400">默认播放模式</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: 'loop', label: '列表循环' },
+                    { id: 'single', label: '单曲循环' },
+                    { id: 'shuffle', label: '随机播放' },
+                    { id: 'sequence', label: '顺序播放' },
+                  ] as { id: PlayMode; label: string }[]
+                ).map((pm) => {
+                  const active = playMode === pm.id;
+                  return (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => commitConfig({ playMode: pm.id })}
+                      className={`px-2 py-2 rounded-xl border text-center text-[11px] font-medium transition-all cursor-pointer ${
+                        active
+                          ? 'border-orange-500/60 bg-orange-500/15 text-orange-100'
+                          : 'border-white/[0.08] bg-zinc-900/70 text-zinc-300 hover:bg-zinc-900 hover:border-white/15'
+                      }`}
+                    >
+                      {pm.label}
                     </button>
                   );
                 })}
@@ -337,10 +403,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 type="number"
                 min={5}
                 max={50}
-                value={draft.searchLimit}
+                value={config.searchLimit}
                 onChange={(e) =>
-                  setDraft({
-                    ...draft,
+                  commitConfig({
                     searchLimit: Math.max(5, Math.min(50, Number(e.target.value) || 20)),
                   })
                 }
@@ -357,8 +422,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 <span>音乐下载目录</span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 bg-white/[0.05] text-zinc-300 truncate max-w-[170px]">
-                {saveMode === 'directory' && draft.downloadDirName
-                  ? `目录：${draft.downloadDirName}`
+                {saveMode === 'directory' && config.downloadDirName
+                  ? `目录：${config.downloadDirName}`
                   : saveMode === 'file-manager'
                   ? '文件管理器保存'
                   : '浏览器默认'}
@@ -374,7 +439,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               <button
                 type="button"
                 onClick={() => {
-                  setDraft({ ...draft, downloadSaveMode: 'default' });
+                  commitConfig({ downloadSaveMode: 'default' });
                   setDirFeedback(null);
                 }}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
@@ -396,7 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               <button
                 type="button"
                 onClick={() => {
-                  setDraft({ ...draft, downloadSaveMode: 'file-manager' });
+                  commitConfig({ downloadSaveMode: 'file-manager' });
                   setDirFeedback(null);
                 }}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
@@ -421,7 +486,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                   disabled={pickingDir}
                   onClick={() => void handlePickDirectory()}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    saveMode === 'directory' && draft.downloadDirName
+                    saveMode === 'directory' && config.downloadDirName
                       ? 'border-emerald-500/55 bg-emerald-500/12 text-white'
                       : 'border-white/[0.08] bg-zinc-900/60 text-zinc-300 hover:bg-zinc-900'
                   }`}
@@ -433,7 +498,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                       <FolderCheck size={13} className="text-emerald-400 shrink-0" />
                     )}
                     <span className="truncate">
-                      {draft.downloadDirName ? draft.downloadDirName : '绑定目录'}
+                      {config.downloadDirName ? config.downloadDirName : '绑定目录'}
                     </span>
                   </div>
                   <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
@@ -482,9 +547,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               </div>
             )}
 
-            {saveMode === 'directory' && draft.downloadDirName && (
+            {saveMode === 'directory' && config.downloadDirName && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] px-3 py-2 text-[11px] text-emerald-200">
-                <span className="truncate">当前绑定目录：{draft.downloadDirName}</span>
+                <span className="truncate">当前绑定目录：{config.downloadDirName}</span>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
@@ -815,20 +880,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-white/[0.08] bg-zinc-900/60 safe-bottom">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-5 py-3.5 border-t border-white/[0.08] bg-zinc-900/60 safe-bottom">
+          <span className="text-[11px] text-zinc-400">所有修改已自动保存至本地</span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
             className="px-5 py-2 rounded-xl bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 text-xs font-semibold text-white shadow-md shadow-orange-500/20 hover:brightness-110 transition-all cursor-pointer"
           >
-            保存设置
+            完成
           </button>
         </div>
       </div>

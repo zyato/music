@@ -1,4 +1,11 @@
-import type { AppConfig, DownloadSaveMode, MotionMode, ProviderId, QualityLevel } from '../types/music';
+import type {
+  AppConfig,
+  DownloadSaveMode,
+  MotionMode,
+  PlayMode,
+  ProviderId,
+  QualityLevel,
+} from '../types/music';
 
 export const WORKER_PROXY_URL = 'https://music-api.yato.top';
 
@@ -78,6 +85,7 @@ export function getDefaultConfig(): AppConfig {
     quality: 2,
     reducedMotion: false,
     motionMode: 'standard',
+    playMode: 'loop',
     downloadSaveMode: 'default',
     downloadDirName: '',
   };
@@ -108,6 +116,14 @@ export function loadConfig(): AppConfig {
           : 'standard'
         : defaults.motionMode || 'standard';
 
+    const playMode: PlayMode =
+      parsed.playMode === 'sequence' ||
+      parsed.playMode === 'loop' ||
+      parsed.playMode === 'single' ||
+      parsed.playMode === 'shuffle'
+        ? parsed.playMode
+        : defaults.playMode || 'loop';
+
     const downloadSaveMode: DownloadSaveMode =
       parsed.downloadSaveMode === 'directory' ||
       parsed.downloadSaveMode === 'file-manager' ||
@@ -120,8 +136,8 @@ export function loadConfig(): AppConfig {
       providers: sanitizeProviderList(parsed.providers, defaults.providers),
       defaultProviders: sanitizeProviderList(parsed.defaultProviders, defaults.defaultProviders),
       searchLimit:
-        typeof parsed.searchLimit === 'number' && parsed.searchLimit > 0
-          ? Math.min(50, Math.floor(parsed.searchLimit))
+        typeof parsed.searchLimit === 'number' && Number.isFinite(parsed.searchLimit)
+          ? Math.max(5, Math.min(50, Math.floor(parsed.searchLimit)))
           : defaults.searchLimit,
       quality:
         parsed.quality === 1 || parsed.quality === 2 || parsed.quality === 3
@@ -129,6 +145,7 @@ export function loadConfig(): AppConfig {
           : defaults.quality,
       reducedMotion: motionMode === 'lite',
       motionMode,
+      playMode,
       downloadSaveMode,
       downloadDirName:
         typeof parsed.downloadDirName === 'string' ? parsed.downloadDirName.slice(0, 120) : '',

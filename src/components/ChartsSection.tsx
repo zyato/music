@@ -100,18 +100,70 @@ interface ChartSongsState {
   error?: string;
 }
 
+const CHARTS_UI_STORAGE_KEY = 'music.charts-ui.v1';
+
+interface ChartsUiPrefs {
+  category: ChartCategory;
+  gridExpanded: boolean;
+  activeChartId: string;
+}
+
+function loadChartsUiPrefs(): ChartsUiPrefs {
+  const fallback: ChartsUiPrefs = {
+    category: 'all',
+    gridExpanded: false,
+    activeChartId: cachedCharts?.[0]?.id ?? '',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(CHARTS_UI_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ChartsUiPrefs>;
+    const validCategory: ChartCategory =
+      parsed.category === 'all' ||
+      parsed.category === 'featured' ||
+      parsed.category === 'genre' ||
+      parsed.category === 'scene' ||
+      parsed.category === 'global'
+        ? parsed.category
+        : 'all';
+    return {
+      category: validCategory,
+      gridExpanded: Boolean(parsed.gridExpanded),
+      activeChartId:
+        typeof parsed.activeChartId === 'string' && parsed.activeChartId
+          ? parsed.activeChartId
+          : fallback.activeChartId,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 export const ChartsSection: React.FC = () => {
   const { config, currentSong, isPlaying, playQueue, addToQueue, startDownload, downloads } =
     usePlayer();
 
+  const initialPrefs = useMemo(() => loadChartsUiPrefs(), []);
   const [charts, setCharts] = useState<RankChart[]>(() => cachedCharts ?? []);
   const [feedLoading, setFeedLoading] = useState<boolean>(() => !cachedCharts);
   const [feedError, setFeedError] = useState<string | null>(null);
 
-  const [category, setCategory] = useState<ChartCategory>('all');
-  const [gridExpanded, setGridExpanded] = useState(false);
-  const [activeChartId, setActiveChartId] = useState<string>(() => cachedCharts?.[0]?.id ?? '');
+  const [category, setCategory] = useState<ChartCategory>(initialPrefs.category);
+  const [gridExpanded, setGridExpanded] = useState(initialPrefs.gridExpanded);
+  const [activeChartId, setActiveChartId] = useState<string>(initialPrefs.activeChartId);
   const [chartFilter, setChartFilter] = useState('');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        CHARTS_UI_STORAGE_KEY,
+        JSON.stringify({ category, gridExpanded, activeChartId })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [category, gridExpanded, activeChartId]);
 
   const [songsState, setSongsState] = useState<ChartSongsState>(() => {
     const firstId = cachedCharts?.[0]?.id;
