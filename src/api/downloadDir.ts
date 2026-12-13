@@ -39,6 +39,7 @@ export interface DownloadStorageCapabilities {
   supportsDirectoryPicker: boolean;
   supportsSaveFilePicker: boolean;
   supportsFileShare: boolean;
+  isSecureContext: boolean;
   isMobile: boolean;
 }
 
@@ -48,11 +49,13 @@ export function getDownloadStorageCapabilities(): DownloadStorageCapabilities {
       supportsDirectoryPicker: false,
       supportsSaveFilePicker: false,
       supportsFileShare: false,
+      isSecureContext: false,
       isMobile: false,
     };
   }
 
   const win = window as WindowWithFsAccess;
+  const isSecureContext = Boolean(window.isSecureContext);
   const supportsDirectoryPicker = typeof win.showDirectoryPicker === 'function';
   const supportsSaveFilePicker = typeof win.showSaveFilePicker === 'function';
 
@@ -80,6 +83,7 @@ export function getDownloadStorageCapabilities(): DownloadStorageCapabilities {
     supportsDirectoryPicker,
     supportsSaveFilePicker,
     supportsFileShare,
+    isSecureContext,
     isMobile,
   };
 }
@@ -284,25 +288,43 @@ async function saveViaMobileOrSystemPicker(
     typeof navigator.canShare === 'function' &&
     typeof File === 'function'
   ) {
-    try {
-      const file = new File([buffer], filename, { type: mimeType });
-      if (navigator.canShare({ files: [file] })) {
+    const mimeCandidates =
+      mimeType === 'audio/mp4' ? [mimeType, 'audio/x-m4a'] : [mimeType];
+    for (const candidateMime of mimeCandidates) {
+      try {
+        const file = new File([buffer], filename, { type: candidateMime });
+        if (!navigator.canShare({ files: [file] })) continue;
         await navigator.share({
           files: [file],
           title: filename,
         });
         return 'saved';
-      }
-    } catch (err) {
-      if (err instanceof DOMException) {
-        if (err.name === 'AbortError') return 'cancelled';
-        if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
-          return 'needs-gesture';
+      } catch (err) {
+        if (err instanceof DOMException) {
+          if (err.name === 'AbortError') return 'cancelled';
+          if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+            return 'needs-gesture';
+          }
         }
       }
     }
   }
 
+  return 'unsupported';
+}
+
+export async function testFileManagerPicker(): Promise<
+  'opened' | 'cancelled' | 'unsupported' | 'insecure'
+> {
+  if (typeof window === 'undefined') return 'unsupported';
+  const caps = getDownloadStorageCapabilities();
+  if (!caps.isSecureContext && !caps.supportsSaveFilePicker && !caps.supportsFileShare) {
+    return 'insecure';
+  }
+  const bytes = new TextEncoder().encode('Music 下载目录测试文件，可安全删除。\n');
+  const res = await saveViaMobileOrSystemPicker(bytes, 'music-save-test.txt', 'text/plain');
+  if (res === 'saved') return 'opened';
+  if (res === 'cancelled') return 'cancelled';
   return 'unsupported';
 }
 
@@ -335,6 +357,10 @@ export async function saveDownloadedFile(
   }
 
   if (effectiveMode === 'file-manager') {
+    const caps = getDownloadStorageCapabilities();
+    if (!fromUserGesture && (caps.supportsSaveFilePicker || caps.supportsFileShare)) {
+      return { status: 'awaiting_save', reason: 'file-manager' };
+    }
     const res = await saveViaMobileOrSystemPicker(bytes, filename, mimeType);
     if (res === 'saved') {
       return { status: 'saved', locationLabel: '文件管理器' };
